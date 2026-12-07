@@ -1,0 +1,165 @@
+.pixel-avatar {
+  image-rendering: pixelated;
+  flex: none;
+  vertical-align: middle;
+  border: 1px solid #7586a2;
+  background: white;
+}
+.px-form,
+.px-update {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.px-form {
+  max-width: 34rem;
+  margin-inline: auto;
+}
+.px-form > *,
+.px-form label {
+  min-width: 0;
+}
+.px-update {
+  margin-top: 8px;
+}
+.px-form input:not([type='radio']),
+.px-form select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 4px 0 0;
+  min-height: 34px;
+}
+.px-form input[type='range'] {
+  accent-color: #1562ca;
+  padding: 0;
+  cursor: pointer;
+}
+.px-form output {
+  color: #0646a7;
+  font-weight: bold;
+}
+.px-join fieldset {
+  margin: 0;
+  padding: 4px 10px 7px;
+  border: 1px solid #9aa6b5;
+}
+.px-join fieldset label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-right: 12px;
+  gap: 4px;
+  cursor: pointer;
+}
+.px-join input[name='code'] {
+  font: bold 20px monospace;
+  letter-spacing: 0.11em;
+}
+.px-form [role='status']:empty {
+  display: none;
+}
+.px-form [role='status'] {
+  color: #143877;
+  font-weight: bold;
+}
+.px-editor summary {
+  cursor: pointer;
+  text-decoration: underline;
+  color: #003399;
+  padding: 3px 0;
+}
+.px-editor summary img {
+  margin: 0 6px 0 2px;
+}
+.px-paint {
+  background: #ece9d8;
+  border: 1px solid #8c8c7b;
+  padding: 5px;
+  margin: 5px 0;
+}
+.px-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 5px;
+}
+.px-tools button {
+  flex: 1 0 auto;
+  padding-inline: 6px;
+}
+.px-tools button[aria-pressed='true'] {
+  background: #cee1ff;
+  color: #12265a;
+  box-shadow: inset 1px 1px 2px #304975;
+  border-color: #153e89;
+}
+.px-well {
+  background: #8997aa;
+  border: 2px inset #ddd;
+  padding: 7px;
+}
+.px-well canvas {
+  display: block;
+  width: min(100%, 256px);
+  height: auto;
+  margin: auto;
+  background: white;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: crosshair;
+  outline: 1px solid #394559;
+}
+.px-well canvas:focus-visible {
+  outline: 3px solid #143fba;
+}
+.px-palette {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  max-width: 320px;
+  margin: 7px auto 4px;
+}
+.px-palette button,
+.px-palette button:hover,
+.px-palette button:active {
+  padding: 0;
+  min-width: 0;
+  height: 30px;
+  border: 2px inset #ddd;
+  border-radius: 0;
+  background: var(--ink);
+  box-shadow: none;
+}
+.px-palette button[aria-pressed='true'] {
+  outline: 2px solid #1245b1;
+  outline-offset: -1px;
+  box-shadow:
+    inset 0 0 0 2px white,
+    inset 0 0 0 3px #141424;
+}
+.px-status {
+  display: block;
+  border: 1px inset #ddd;
+  padding: 3px 5px;
+  color: #252525;
+}
+@media (pointer: coarse) {
+  .px-form button,
+  .px-form select,
+  .px-form input:not([type='radio']) {
+    min-height: 42px;
+  }
+  .px-form input:not([type='radio']),
+  .px-form select {
+    font-size: 16px;
+  }
+  .px-form .px-palette button {
+    min-height: 34px;
+  }
+}
+.px-editor .px-paint-icon {
+  vertical-align: middle;
+}

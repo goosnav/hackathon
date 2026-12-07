@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#80c8ff"/>
+      <stop offset="1" stop-color="#2868d8"/>
+    </linearGradient>
+    <radialGradient id="ball" cx=".32" cy=".25" r=".8">
+      <stop stop-color="#ffaaa1"/>
+      <stop offset=".4" stop-color="#f34b37"/>
+      <stop offset="1" stop-color="#ac1919"/>
+    </radialGradient>
+  </defs>
+  <path d="M3 13h18l2 5v3H1v-3Z" fill="url(#base)" stroke="#12366d" stroke-linejoin="round"/>
+  <path d="M1 18h22v3H1Z" fill="#2155ad" stroke="#12366d" stroke-linejoin="round"/>
+  <path d="M4 14h15" stroke="#cceaff"/>
+  <ellipse cx="8" cy="15" rx="3.5" ry="1.5" fill="#164482"/>
+  <path d="M8 6v9" stroke="#173355" stroke-width="3"/>
+  <path d="M7.5 7v7" stroke="#e4f3ff"/>
+  <circle cx="8" cy="5" r="4" fill="url(#ball)" stroke="#7e2422"/>
+  <path d="M5.7 4a2.5 2.5 0 0 1 2-1.5" fill="none" stroke="#fff0cf" stroke-linecap="round"/>
+  <ellipse cx="16" cy="15" rx="2" ry="1.3" fill="#ffdb3c" stroke="#8f630f"/>
+  <ellipse cx="20" cy="16" rx="1.5" ry="1" fill="#67e35b" stroke="#237028"/>
+</svg>

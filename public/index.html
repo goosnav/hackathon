@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Goosnav Hackathon</title>
+    <link rel="icon" href="/goose_pixel_2.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/reels.css" />
+    <link rel="stylesheet" href="/participants.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="title">
+        <img src="/goose_pixel_2.png" alt="" width="26" height="26" /><a
+          href="/"
+          >Goosnav Hackathon</a
+        ><span id="identity"></span><button id="help">Help</button
+        ><button id="full" hidden>TV view</button>
+      </header>
+      <div id="error" role="alert" hidden></div>
+      <div id="network" role="status" hidden></div>
+      <div class="layout">
+        <aside>
+          <section>
+            <h2><img src="/gsnv-explorer-globe.svg" alt="" />Join a room</h2>
+            <div id="invite" class="pane"></div>
+          </section>
+          <section id="music">
+            <h2>
+              <span aria-hidden="true" class="note">♫</span> Lock-in radio
+            </h2>
+            <div class="pane">
+              <select id="mix" aria-label="Music mix">
+                <option value="8b3fqIBrNW0">Lofi Girl · Study mix</option>
+                <option value="_jH2oTNRe7g">Lofi Girl · Cozy autumn</option>
+                <option value="z6C-HMY7dKo">Synthwave · Coding mix</option>
+                <option value="custom">My YouTube video…</option>
+              </select>
+              <form id="custom" hidden>
+                <input
+                  required
+                  aria-label="YouTube video link"
+                  placeholder="Paste YouTube link"
+                /><button>Load</button>
+              </form>
+              <div id="video"></div>
+              <div class="between">
+                <small>Loops on this device</small
+                ><a id="watch" target="_blank" rel="noreferrer">YouTube ↗</a>
+              </div>
+            </div>
+          </section>
+          <section id="recent" hidden>
+            <h2>My rooms</h2>
+            <div class="pane"></div>
+          </section>
+        </aside>
+        <main>
+          <section id="stage" hidden>
+            <div class="between heading">
+              <h1><img src="/gsnv-arcade-icon.svg" alt="" />Prompt machine</h1>
+              <button id="settings">Edit round…</button>
+            </div>
+            <div id="winners" hidden></div>
+            <div id="reels"></div>
+            <p id="prompt" aria-live="polite"></p>
+            <div id="rules" hidden></div><div id="console">
+              <div>
+                <strong id="phase"></strong
+                ><output id="timer" role="timer" aria-live="off"></output>
+              </div>
+              <div id="controls"></div>
+            </div>
+          </section>
+          <section id="personal" hidden></section>
+          <section id="board" hidden></section>
+          <noscript>Enable JavaScript to run a hackathon.</noscript>
+        </main>
+      </div>
+      <footer>
+        <span id="status">Goosnav Hackathon</span><a href="/">Home</a>
+      </footer>
+    </div>
+    <dialog id="dialog">
+      <div class="title">
+        <span id="dialogTitle"></span
+        ><button aria-label="Close" id="close">×</button>
+      </div>
+      <div id="body"></div>
+      <div id="dialogError" role="alert"></div>
+    </dialog>
+  </body>
+</html>

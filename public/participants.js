@@ -1,0 +1,474 @@
+// A portrait is one palette index per pixel, in row-major order.
+const colors = [
+  '#ffffff',
+  '#161621',
+  '#797981',
+  '#944f29',
+  '#ed2038',
+  '#ff920e',
+  '#ffe538',
+  '#22ac39',
+  '#13c9cd',
+  '#2159e7',
+  '#692bad',
+  '#ff74bc',
+  '#ffd3a5',
+  '#a5ee61',
+  '#94dbff',
+  '#f4f1da',
+]
+const names =
+  'White Ink Gray Brown Red Orange Yellow Green Turquoise Blue Purple Pink Peach Lime Sky Cream'.split(
+    ' ',
+  )
+const goose = [
+  'eeeeeeeeeeeeeeee',
+  'eeeeee11111eeeee',
+  'eeeee1000001eeee',
+  'eeee100000001eee',
+  'eeee100000001eee',
+  'eeee100001001eee',
+  'eeee10000101111e',
+  'eeee100000155551',
+  'eeee10000001111e',
+  'eeee10000001eeee',
+  'eeee1000001eeeee',
+  'eee10000001eeeee',
+  'ee100000001eeeee',
+  'e1000000001eeeee',
+  '10000000001eeeee',
+  '00000000001eeeee',
+].join('')
+const clean = (a) => (/^[0-9a-f]{256}$/i.test(a) ? a.toLowerCase() : goose)
+const escape = (s) =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+        c
+      ],
+  )
+function draw(ctx, pixels, size) {
+  for (let i = 0; i < 256; i++) {
+    ctx.fillStyle = colors[parseInt(pixels[i], 16)]
+    ctx.fillRect((i % 16) * size, Math.floor(i / 16) * size, size, size)
+  }
+}
+const portraits = new Map()
+export function avatarHTML(player) {
+  const pixels = clean(player?.avatar)
+  if (!portraits.has(pixels)) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 16
+    draw(canvas.getContext('2d'), pixels, 1)
+    if (portraits.size >= 200) portraits.delete(portraits.keys().next().value)
+    portraits.set(pixels, canvas.toDataURL())
+  }
+  return (
+    '<img class="pixel-avatar" width="40" height="40" alt="" src="' +
+    portraits.get(pixels) +
+    '">'
+  )
+}
+
+function painter(root, initial, onChange) {
+  root.innerHTML = `<div class="px-tools">
+    <button type="button" data-tool="pencil">Pencil</button>
+    <button type="button" data-tool="fill">Fill</button>
+    <button type="button" data-tool="erase">Eraser</button>
+    <button type="button" data-undo>Undo</button>
+    <button type="button" data-clear>Clear</button>
+    </div><div class="px-well"><canvas width="320" height="320" tabindex="0" role="application"
+    aria-label="16 by 16 pixel portrait. Use arrows to move, Space to paint, Delete to erase."></canvas></div>
+    <div class="px-palette">${colors.map((c, i) => `<button type="button" title="${names[i]}" aria-label="${names[i]}" data-color="${i.toString(16)}"></button>`).join('')}</div>
+    <small class="px-status"></small>`
+  const canvas = root.querySelector('canvas'),
+    ctx = canvas.getContext('2d'),
+    history = []
+  for (const b of root.querySelectorAll('[data-color]'))
+    b.style.setProperty('--ink', colors[parseInt(b.dataset.color, 16)])
+  let pixels = [...clean(initial)],
+    ink = '1',
+    tool = 'pencil',
+    pointer = null,
+    last,
+    cursor = 0,
+    keyboard = false
+  const read = () => pixels.join('')
+  function render() {
+    draw(ctx, pixels, 20)
+    ctx.fillStyle = '#61769333'
+    for (let i = 20; i < 320; i += 20) {
+      ctx.fillRect(i, 0, 1, 320)
+      ctx.fillRect(0, i, 320, 1)
+    }
+    if (keyboard && document.activeElement === canvas) {
+      for (const [offset, color] of [
+        [0, 'white'],
+        [2, 'black'],
+      ]) {
+        ctx.strokeStyle = color
+        ctx.lineWidth = 2
+        ctx.strokeRect(
+          (cursor % 16) * 20 + offset + 1,
+          Math.floor(cursor / 16) * 20 + offset + 1,
+          18 - offset * 2,
+          18 - offset * 2,
+        )
+      }
+    }
+    root.querySelector('[data-undo]').disabled = !history.length
+    for (const b of root.querySelectorAll('[data-tool],[data-color]'))
+      b.setAttribute(
+        'aria-pressed',
+        String(b.dataset.tool === tool || b.dataset.color === ink),
+      )
+    root.querySelector('.px-status').textContent =
+      '16 × 16 pixels  ·  ' +
+      (tool === 'erase' ? 'White eraser' : names[parseInt(ink, 16)]) +
+      (keyboard
+        ? '  ·  ' + ((cursor % 16) + 1) + ', ' + (Math.floor(cursor / 16) + 1)
+        : '')
+  }
+  function save() {
+    history.push(read())
+    if (history.length > 64) history.shift()
+  }
+  function changed() {
+    render()
+    onChange(read())
+  }
+  root.onclick = (e) => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.tool) tool = b.dataset.tool
+    if (b.dataset.color) {
+      ink = b.dataset.color
+      if (tool === 'erase') tool = 'pencil'
+    }
+    if (b.hasAttribute('data-clear')) {
+      save()
+      pixels.fill('0')
+    }
+    if (b.hasAttribute('data-undo') && history.length)
+      pixels = [...history.pop()]
+    if (b.hasAttribute('data-clear') || b.hasAttribute('data-undo')) changed()
+    else render()
+  }
+  function paint(i) {
+    if (tool !== 'fill') {
+      pixels[i] = tool === 'erase' ? '0' : ink
+      return
+    }
+    const old = pixels[i],
+      todo = [i]
+    if (old === ink) return
+    while (todo.length) {
+      const n = todo.pop()
+      if (pixels[n] !== old) continue
+      pixels[n] = ink
+      if (n % 16) todo.push(n - 1)
+      if (n % 16 !== 15) todo.push(n + 1)
+      if (n >= 16) todo.push(n - 16)
+      if (n < 240) todo.push(n + 16)
+    }
+  }
+  const bound = (n) => Math.max(0, Math.min(15, Math.floor(n)))
+  function point(e) {
+    const r = canvas.getBoundingClientRect()
+    return [
+      bound(((e.clientX - r.left) * 16) / r.width),
+      bound(((e.clientY - r.top) * 16) / r.height),
+    ]
+  }
+  canvas.onpointerdown = (e) => {
+    if (pointer !== null || e.button !== 0) return
+    keyboard = false
+    canvas.setPointerCapture(e.pointerId)
+    pointer = e.pointerId
+    last = point(e)
+    save()
+    paint(last[0] + last[1] * 16)
+    changed()
+  }
+  canvas.onpointermove = (e) => {
+    if (pointer !== e.pointerId || tool === 'fill') return
+    const [x, y] = point(e),
+      dx = x - last[0],
+      dy = y - last[1],
+      n = Math.max(Math.abs(dx), Math.abs(dy))
+    if (!n) return
+    for (let i = 1; i <= n; i++)
+      paint(
+        Math.round(last[0] + (dx * i) / n) +
+          16 * Math.round(last[1] + (dy * i) / n),
+      )
+    last = [x, y]
+    changed()
+  }
+  canvas.onlostpointercapture = (e) => {
+    if (pointer === e.pointerId) pointer = null
+  }
+  canvas.onfocus = () => {
+    keyboard = pointer === null
+    render()
+  }
+  canvas.onblur = render
+  canvas.onkeydown = (e) => {
+    const steps = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }
+    keyboard = true
+    if (steps[e.key]) {
+      const [x, y] = steps[e.key]
+      cursor =
+        bound((cursor % 16) + x) + 16 * bound(Math.floor(cursor / 16) + y)
+      render()
+    } else if ([' ', 'Enter', 'Delete', 'Backspace'].includes(e.key)) {
+      save()
+      if (e.key === 'Delete' || e.key === 'Backspace') pixels[cursor] = '0'
+      else paint(cursor)
+      changed()
+    } else return
+    e.preventDefault()
+  }
+  render()
+  return read
+}
+
+function portraitEditor(root, initial) {
+  root.innerHTML = `<details class="px-editor"><summary><span>${avatarHTML({ avatar: initial })}</span> <img class="px-paint-icon" src="/gsnv-paint-icon.svg" width="20" height="20" alt="">Draw your picture</summary><div class="px-paint"></div></details>`
+  const preview = root.querySelector('summary span')
+  return painter(root.querySelector('.px-paint'), initial, (avatar) => {
+    preview.innerHTML = avatarHTML({ avatar })
+    const status = root.querySelector('[role=status]')
+    if (status) status.textContent = 'Unsaved picture'
+  })
+}
+
+async function send(button, status, fn, message = '') {
+  if (button.disabled) return
+  button.disabled = true
+  status.textContent = 'Saving…'
+  try {
+    await fn()
+    status.textContent = message
+  } catch (e) {
+    status.textContent = e.message || 'Could not connect. Try again.'
+  } finally {
+    button.disabled = false
+  }
+}
+
+export function joinPanel(container, code, join) {
+  panels.delete(container)
+  const initial = goose.replaceAll('e', 'ed7b96'[Math.floor(Math.random() * 6)])
+  container.innerHTML = `<form class="px-form px-join">
+    <label>Room code<input name="code" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 digits" value="${escape(code)}" required></label>
+    <label>Your name<input name="nickname" maxlength="32" autocomplete="nickname" required pattern=".*\\S.*"></label>
+    <fieldset><legend>Join as</legend><label><input type="radio" name="role" value="player" checked> Player</label><label><input type="radio" name="role" value="judge"> Judge</label></fieldset>
+    <div data-picture></div><div data-approval hidden>Host approval required.</div>
+    <button class="primary" type="submit">Join room</button><span role="status"></span></form>`
+  const form = container.querySelector('form'),
+    picture = form.querySelector('[data-picture]')
+  const read = portraitEditor(picture, initial)
+  form.onchange = () => {
+    form.querySelector('[data-approval]').hidden =
+      form.elements.role.value !== 'judge'
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault()
+    const { code, nickname, role } = form.elements
+    send(
+      form.querySelector('[type=submit]'),
+      form.querySelector('[role=status]'),
+      () =>
+        join(code.value.trim(), {
+          role: role.value,
+          name: nickname.value.trim(),
+          avatar: read(),
+        }),
+    )
+  }
+}
+
+// Polls must never replace an active stroke, an unsent note or a draft ballot.
+const panels = new WeakMap()
+export function participantPanel(container, state, action) {
+  const key = state.code + '/' + state.role + '/' + state.id
+  let view = panels.get(container)
+  if (!view || view.key !== key || !container.contains(view.root)) {
+    container.innerHTML =
+      '<div class="px-form"><div data-task></div><div data-portrait></div></div>'
+    const root = container.firstElementChild
+    view = { key, root, task: root.querySelector('[data-task]') }
+    panels.set(container, view)
+    if (state.role === 'player' || state.role === 'judge') {
+      const player = (
+        state.role === 'player' ? state.players : state.judges
+      ).find((p) => p.id === state.id)
+      if (!player) {
+        panels.delete(container)
+        return
+      }
+      const editor = root.querySelector('[data-portrait]')
+      const read = portraitEditor(editor, player.avatar)
+      editor
+        .querySelector('details')
+        .insertAdjacentHTML(
+          'beforeend',
+          '<button type="button" data-save>Save picture</button> <span role="status"></span>',
+        )
+      const button = editor.querySelector('[data-save]')
+      button.onclick = () =>
+        send(
+          button,
+          editor.querySelector('[role=status]'),
+          () => view.action('avatar', { avatar: read() }),
+          'Picture saved.',
+        )
+    }
+  }
+  view.action = action
+  if (state.role === 'player') playerTask(view, state)
+  if (state.role === 'judge') judgeTask(view, state)
+}
+function playerTask(view, state) {
+  const p = state.players.find((p) => p.id === state.id)
+  if (!p) return
+  const active = state.phase === 'running' || state.phase === 'paused'
+  const phase = active ? 'build' : state.phase
+  if (view.phase !== phase) {
+    view.phase = phase
+    const tips = {
+      lobby: 'Waiting for the spin.',
+      spinning: 'Get ready to build!',
+      judging: 'Time’s up. The judges are voting.',
+      results: 'The results are in.',
+    }
+    view.task.innerHTML =
+      `<strong>${escape(p.name)}</strong>` +
+      (active
+        ? `
+      <form class="px-update">
+      <label>Progress <output>${p.progress}%</output><input name="progress" type="range" min="0" max="100" value="${Number(p.progress)}"></label>
+      <label>Project update<input name="note" maxlength="240" placeholder="What did you build?" value="${escape(p.note)}"></label>
+      <label>Demo link (optional)<input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://" value="${escape(p.url)}"></label>
+      <button type="submit" class="primary">Share progress</button><span role="status"></span></form>`
+        : `<p>${tips[phase] || ''}</p>`)
+    if (active) {
+      const form = view.task.querySelector('form'),
+        status = form.querySelector('[role=status]')
+      const { progress, note, url } = form.elements
+      form.oninput = () => {
+        form.querySelector('output').value = progress.value + '%'
+        status.textContent = ''
+      }
+      form.onsubmit = (e) => {
+        e.preventDefault()
+        const link = url.value.trim()
+        const normalized =
+          link && !link.includes('://') ? 'https://' + link : link
+        send(
+          form.querySelector('button'),
+          status,
+          () =>
+            view.action('update', {
+              progress: Number(progress.value),
+              note: note.value.trim(),
+              url: normalized,
+            }),
+          'Shared with the room.',
+        )
+      }
+    }
+  }
+  if (active) {
+    const button = view.task.querySelector('button')
+    if (state.phase === 'paused') {
+      button.disabled = true
+      button.textContent = 'Round paused'
+    } else if (button.textContent === 'Round paused') {
+      button.disabled = false
+      button.textContent = 'Share progress'
+    }
+  }
+}
+
+function judgeTask(view, state) {
+  const players = state.players
+  const mode =
+    state.phase === 'results'
+      ? 'Voting has closed.'
+      : !state.approved
+        ? 'Awaiting host approval.'
+        : state.phase !== 'judging'
+          ? 'Voting opens at zero.'
+          : !players.length
+            ? 'No players to rank.'
+            : 'vote'
+  const key = JSON.stringify([mode, players.map((p) => [p.id, p.name])])
+  if (view.phase === key) return
+  const previous = view.task.querySelectorAll('select')
+  const draft = previous.length
+    ? [...previous].map((s) => s.value)
+    : state.ballot || []
+  view.phase = key
+  if (mode !== 'vote') {
+    view.task.textContent = mode
+    return
+  }
+  const options = players
+    .map((p) => `<option value="${escape(p.id)}">${escape(p.name)}</option>`)
+    .join('')
+  view.task.innerHTML = `<form class="px-update"><strong>Rank the projects</strong>
+    <span>Edit until results are revealed.</span>
+    ${['1st · 3 points', '2nd · 2 points', '3rd · 1 point']
+      .slice(0, players.length)
+      .map(
+        (label, i) =>
+          `<label>${label}<select ${i ? '' : 'required'}><option value="">Choose a player</option>${options}</select></label>`,
+      )
+      .join('')}
+    <button type="submit" class="primary">${state.ballot?.length ? 'Update vote' : 'Cast vote'}</button>
+    <span role="status">${state.ballot?.length ? 'Vote recorded.' : ''}</span></form>`
+  const form = view.task.querySelector('form'),
+    selects = [...form.querySelectorAll('select')],
+    status = form.querySelector('[role=status]'),
+    button = form.querySelector('button')
+  selects.forEach((s, i) => {
+    if (players.some((p) => p.id === draft[i])) s.value = draft[i]
+  })
+  function sync() {
+    const ids = selects.map((s) => s.value)
+    for (const s of selects)
+      for (const o of s.options)
+        o.disabled = !!o.value && o.value !== s.value && ids.includes(o.value)
+  }
+  sync()
+  form.onchange = () => {
+    sync()
+    status.textContent = ''
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault()
+    const ids = selects.map((s) => s.value),
+      ballot = ids.filter(Boolean)
+    if (ids.slice(0, ballot.length).includes('')) {
+      status.textContent = 'Fill in each place in order.'
+      return
+    }
+    send(
+      button,
+      status,
+      async () => {
+        await view.action('vote', { ballot })
+        button.textContent = 'Update vote'
+      },
+      'Vote recorded.',
+    )
+  }
+}
