@@ -382,11 +382,25 @@ test('review votes are revisable, ties keep, and only approved members decide', 
   await act(h, 'decide', { drawId, choice: 'reroll' })
   await act(p, 'decide', { drawId, choice: 'reroll' })
   const changed = await act(p, 'decide', { drawId, choice: 'keep' })
-  assert.deepEqual(changed.review, { keep: 1, reroll: 1, mine: 'keep' })
+  assert.deepEqual(changed.review, {
+    keep: 1,
+    reroll: 1,
+    voted: 2,
+    eligible: 2,
+    mine: 'keep',
+  })
   advance(20000)
   await act(h, 'reroll', { drawId }, 409)
   const running = await state(h)
   assert.equal(running.phase, 'running')
+  assert.deepEqual(running.lastReview, {
+    keep: 1,
+    reroll: 1,
+    voted: 2,
+    eligible: 2,
+    outcome: 'keep',
+    override: false,
+  })
   assert.equal(running.drawId, drawId)
   assert.equal(running.interpretation, 'Sell a tiny business to local bakers.')
   assert.equal(running.end - running.now, 60000)
@@ -428,9 +442,23 @@ test('concurrent review alarms and reads reroll exactly once, stale draw actions
   assert.equal(a.phase, 'spinning')
   assert.notEqual(a.drawId, first.drawId)
   assert.equal(a.drawId, b.drawId)
+  assert.deepEqual(a.lastReview, {
+    keep: 0,
+    reroll: 1,
+    voted: 1,
+    eligible: 2,
+    outcome: 'reroll',
+    override: false,
+  })
   assert.equal(a.start, first.reviewEnd + 5000)
   assert.equal(a.interpretation, '')
-  assert.deepEqual(a.review, { keep: 0, reroll: 0, mine: null })
+  assert.deepEqual(a.review, {
+    keep: 0,
+    reroll: 0,
+    voted: 0,
+    eligible: 2,
+    mine: null,
+  })
   assert.equal(alarms.get(h.code), a.reviewEnd)
   advance(5000)
   for (const type of ['decide', 'proceed', 'reroll', 'interpret']) {
@@ -447,6 +475,22 @@ test('concurrent review alarms and reads reroll exactly once, stale draw actions
   const run = await act(h, 'proceed', { drawId: third.drawId })
   assert.equal(run.phase, 'running')
   assert.equal(run.end, run.now + 60000)
+  assert.deepEqual(third.lastReview, {
+    keep: 0,
+    reroll: 0,
+    voted: 0,
+    eligible: 2,
+    outcome: 'reroll',
+    override: true,
+  })
+  assert.deepEqual(run.lastReview, {
+    keep: 0,
+    reroll: 0,
+    voted: 0,
+    eligible: 2,
+    outcome: 'keep',
+    override: true,
+  })
   assert.equal(run.reviewEnd, run.now)
 })
 
@@ -463,6 +507,14 @@ test('a sleeping room catches up to both missed reviews and the original deadlin
   const final = await state(h)
   assert.notEqual(final.drawId, first.drawId)
   assert.equal(final.phase, 'judging')
+  assert.deepEqual(final.lastReview, {
+    keep: 0,
+    reroll: 0,
+    voted: 0,
+    eligible: 1,
+    outcome: 'keep',
+    override: false,
+  })
   assert.equal(final.end, first.reviewEnd + 5000 + 5000 + 60000)
   assert.deepEqual((await act(h, 'publish')).results, [])
 })
@@ -481,6 +533,8 @@ test('manual entries are shared, cannot log in, and ballots track judge and rost
   const added = await act(h, 'writeIn', { name: 'Sam' })
   const sam = added.players.find((x) => x.manual)
   assert.equal(sam.name, 'Sam')
+  assert.equal(added.review.eligible, 2)
+  assert.equal(added.lastReview, null)
   await post(h.code + '/state', { token: null }, 401)
   await post(h.code + '/state', {}, 401)
   await act(h, 'writeIn', { name: ' sam ' }, 409)
@@ -552,6 +606,7 @@ test('legacy timed rooms retain their deadline, tokens and picks without a revie
   assert.deepEqual(active.picks, first.picks)
   assert.equal(active.config.graceSeconds, 0)
   assert.equal(active.reviewEnd, active.start)
+  assert.equal(active.lastReview, null)
   assert.ok(active.drawId)
   await act(h, 'finish')
   const added = await act(h, 'writeIn', {
@@ -586,4 +641,78 @@ test('a waiting review client receives the committed reroll at the boundary', as
   assert.equal(next.phase, 'spinning')
   assert.notEqual(next.drawId, drawId)
   assert.equal(next.version, (await state(h)).version)
+})
+
+test('review turnout follows membership until the host closes it, then survives roster changes and reload', async (t) => {
+  const { create, join, act, state, advance, evict } = harness(t)
+  const h = await create()
+  await act(h, 'configure', { config: { ...config, graceSeconds: 20 } })
+  const { drawId } = await act(h, 'spin')
+  advance(5000)
+  const p = await join(h, 'player', 'Pat')
+  const j = await join(h, 'judge', 'Jay')
+  assert.deepEqual(j.review, {
+    eligible: 2,
+    voted: 0,
+    keep: 0,
+    reroll: 0,
+    mine: null,
+  })
+  assert.equal(j.lastReview, null)
+  const approved = await act(h, 'approve', { id: j.id })
+  assert.equal(approved.review.eligible, 3)
+  await act(h, 'decide', { choice: 'keep', drawId })
+  await act(p, 'decide', { choice: 'keep', drawId })
+  await act(p, 'decide', { choice: 'reroll', drawId })
+  await act(j, 'decide', { choice: 'reroll', drawId })
+  const all = await state(j)
+  assert.deepEqual(all.review, {
+    eligible: 3,
+    voted: 3,
+    keep: 1,
+    reroll: 2,
+    mine: 'reroll',
+  })
+  const removed = await act(h, 'remove', { id: j.id })
+  assert.deepEqual(removed.review, {
+    eligible: 2,
+    voted: 2,
+    keep: 1,
+    reroll: 1,
+    mine: 'keep',
+  })
+  await act(h, 'decide', { choice: 'reroll', drawId })
+  const run = await act(h, 'proceed', { drawId })
+  const frozen = {
+    eligible: 2,
+    voted: 2,
+    keep: 0,
+    reroll: 2,
+    outcome: 'keep',
+    override: true,
+  }
+  assert.deepEqual(run.lastReview, frozen)
+  await act(h, 'remove', { id: p.id })
+  await act(h, 'pause')
+  const late = await join(h, 'player', 'Lee')
+  await join(h, 'player', 'Kim')
+  evict()
+  const paused = await state(late)
+  assert.deepEqual(paused.lastReview, frozen)
+  assert.deepEqual(paused.review, {
+    eligible: 2,
+    voted: 2,
+    keep: 0,
+    reroll: 2,
+    mine: null,
+  })
+  const next = await act(h, 'reset')
+  assert.equal(next.lastReview, null)
+  assert.deepEqual(next.review, {
+    eligible: 3,
+    voted: 0,
+    keep: 0,
+    reroll: 0,
+    mine: null,
+  })
 })

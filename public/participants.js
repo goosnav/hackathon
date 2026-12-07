@@ -346,7 +346,6 @@ function playerTask(view, state) {
     const tips = {
       lobby: 'Waiting for the spin.',
       spinning: 'Get ready to build!',
-      review: 'Vote above.',
       judging: 'Time’s up. The judges are voting.',
       results: 'The results are in.',
     }
@@ -359,7 +358,9 @@ function playerTask(view, state) {
       <label>Project update<input name="note" maxlength="240" placeholder="What did you build?" value="${escape(p.note)}"></label>
       <label>Demo link (optional)<input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://" value="${escape(p.url)}"></label>
       <button type="submit" class="primary">Share progress</button><span role="status"></span></form>`
-        : `<p>${tips[phase] || ''}</p>`)
+        : tips[phase]
+          ? `<p>${tips[phase]}</p>`
+          : '')
     if (active) {
       const form = view.task.querySelector('form'),
         status = form.querySelector('[role=status]')

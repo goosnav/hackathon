@@ -35,7 +35,7 @@ try {
   await host.goto(base)
   await click(host, 'create')
   await host.getByLabel('Round length (minutes)').fill('0.5')
-  await host.getByLabel('Grace period (seconds)').fill('8')
+  await host.getByLabel('Grace period (seconds)').fill('20')
   const next = host.getByRole('button', { name: 'Next >' })
   await next.click()
   await host.getByLabel('AI assistants').selectOption('No AI coding assistants')
@@ -100,11 +100,40 @@ try {
   console.log('Joined three players and approved a judge')
   await click(host, 'spin')
   await host.locator('.hr-rolling').first().waitFor()
-  await player.click('[data-choice=reroll]')
+  await host.getByText('0 of 5 voted').waitFor()
+  await player.click('[data-choice=keep]')
+  await player.locator('[data-choice=keep][aria-pressed=true]').waitFor()
   await judge.click('[data-choice=keep]')
-  await host.locator('[data-choice=keep]').filter({ hasText: '1' }).waitFor()
-  await host.locator('[data-choice=reroll]').filter({ hasText: '1' }).waitFor()
+  await host.getByText('2 of 5 voted').waitFor()
+  await host.waitForFunction(
+    () => document.querySelector('[data-choice=keep] i').style.width === '100%',
+  )
+  await player.click('[data-choice=reroll]')
+  await player.locator('[data-choice=reroll][aria-pressed=true]').waitFor()
+  for (const page of [host, player, judge]) {
+    await page.waitForFunction(() =>
+      ['keep', 'reroll'].every((key) => {
+        const row = document.querySelector('[data-choice=' + key + ']')
+        return (
+          row.querySelector('b').textContent === '1' &&
+          row.querySelector('i').style.width === '50%'
+        )
+      }),
+    )
+    assert.equal(await page.innerText('#turnout'), '2 of 5 voted')
+    await fits(page)
+  }
+  if (process.env.VOTE_CAPTURE) {
+    await host.screenshot({ path: process.env.VOTE_CAPTURE + '-tv.png' })
+    await player.screenshot({ path: process.env.VOTE_CAPTURE + '-phone.png' })
+  }
+  await player.reload()
+  await player.locator('[data-choice=reroll][aria-pressed=true]').waitFor()
+  console.log(
+    'Two distinct voters, changed vote, equal bars, confirmation and reload passed.',
+  )
   await player.locator('[name=progress]').waitFor()
+  await host.getByText('Kept · 1 keep, 1 reroll · 2 of 5 voted').waitFor()
   await host.locator('#video iframe').waitFor()
   assert.equal(await player.locator('#video iframe').count(), 0)
   const prompt = (await player.innerText('#prompt')).toLowerCase()

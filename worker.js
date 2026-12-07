@@ -121,6 +121,7 @@ function freshRound(room) {
     drawId: null,
     reviewEnd: null,
     reviewPending: false,
+    lastReview: null,
     interpretation: '',
     originalOnly: false,
     start: null,
@@ -159,12 +160,42 @@ function draw(room, at) {
   room.end = room.reviewEnd + Math.round(room.config.minutes * 60000)
   room.phase = 'timed'
 }
-function review(room, me) {
-  const counts = { keep: 0, reroll: 0, mine: me?.choice ?? null }
+function canReview(m) {
+  return (
+    !m.manual &&
+    (m.role === 'host' ||
+      m.role === 'player' ||
+      (m.role === 'judge' && m.approved))
+  )
+}
+function reviewTotals(room) {
+  const counts = { keep: 0, reroll: 0, eligible: 0 }
   for (const m of room.members) {
-    if (m.approved && m.choice) counts[m.choice]++
+    if (!canReview(m)) continue
+    counts.eligible++
+    if (m.choice === 'keep' || m.choice === 'reroll') counts[m.choice]++
   }
-  return counts
+  return { ...counts, voted: counts.keep + counts.reroll }
+}
+function review(room, me) {
+  const { keep, reroll, voted, eligible } =
+    !room.reviewPending && room.lastReview?.outcome === 'keep'
+      ? room.lastReview
+      : reviewTotals(room)
+  return {
+    keep,
+    reroll,
+    voted,
+    eligible,
+    mine: canReview(me) ? (me.choice ?? null) : null,
+  }
+}
+function closeReview(room, override) {
+  const totals = reviewTotals(room)
+  const outcome = override ?? (totals.reroll > totals.keep ? 'reroll' : 'keep')
+  room.lastReview = { ...totals, outcome, override: override !== undefined }
+  room.reviewPending = false
+  return outcome
 }
 function voters(room) {
   const judges = room.members.filter((m) => m.role === 'judge' && m.approved)
@@ -241,7 +272,7 @@ function act(room, me, data, now) {
     case 'decide':
       during('review')
       currentDraw()
-      check(me.approved, 'Permission denied.', 403)
+      check(canReview(me), 'Permission denied.', 403)
       check(['keep', 'reroll'].includes(data.choice), 'Choose keep or reroll.')
       me.choice = data.choice
       return
@@ -328,13 +359,14 @@ function act(room, me, data, now) {
     case 'proceed':
       during('review')
       currentDraw()
-      room.reviewPending = false
+      closeReview(room, 'keep')
       room.reviewEnd = now
       room.end = now + Math.round(room.config.minutes * 60000)
       break
     case 'reroll':
       during('review')
       currentDraw()
+      closeReview(room, 'reroll')
       draw(room, now)
       break
     case 'pause':
@@ -459,6 +491,7 @@ function view(room, me, now) {
     drawId: drawId(room),
     reviewEnd: room.reviewEnd ?? room.start,
     review: review(room, me),
+    lastReview: room.lastReview ?? null,
     interpretation: room.interpretation ?? '',
     originalOnly: !!room.originalOnly,
     canJudge: voters(room).includes(me),
@@ -537,11 +570,12 @@ export class Room {
     )
       return
     const room = structuredClone(this.room)
-    const { keep, reroll } = review(room)
     // Anchor the next draw to the actual deadline even after a delayed alarm.
     // An entirely missed second review has no votes and proceeds automatically.
-    if (reroll > keep) draw(room, room.reviewEnd)
-    room.reviewPending = now < room.reviewEnd
+    if (closeReview(room) === 'reroll') {
+      draw(room, room.reviewEnd)
+      if (now >= room.reviewEnd) closeReview(room)
+    }
     return this.commit(room)
   }
   async alarm() {

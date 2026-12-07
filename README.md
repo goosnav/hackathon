@@ -6,7 +6,7 @@
 
 1. On the TV computer, choose **Set up hackathon**. Pick the time, rules and three constraints.
 2. Select **Create room** and **TV view**. Players and judges join on their own devices with the QR code or six digits. Approve the judges you recognize.
-3. Select **Spin**. Everyone gets 20 seconds by default to keep or reroll. More reroll votes than keep votes gives a fresh draw and vote. A tie, including zero votes, starts the round. Set the grace period to zero to skip voting.
+3. Select **Spin**. Everyone gets 20 seconds by default to keep or reroll. The bars show each choice’s share of votes cast. Turnout counts the host, players and approved judges once each. Changing a vote moves it. More reroll votes than keep votes gives a fresh draw and vote. A tie, including zero votes, starts the round. Set the grace period to zero to skip voting.
 4. When the build starts, the host radio shuffles three YouTube mixes. If autoplay is blocked, press play. You can choose a video or turn music off.
 5. Players share progress, notes and a demo link before time expires. TV view rotates through groups of 16. Rules stay on personal screens even if hidden on the TV.
 
@@ -42,6 +42,7 @@ Run `npm test` for deterministic checks. Browser checks default to localhost por
 | --- | --- |
 | `node tests/browser.mjs` | Wizard, phone portraits, tied review, timer, reload, voting, podium |
 | `node tests/room-modes.mjs` | Rerolls, slow approvals, shared write-ins, solo play, unavailable media |
+| `node tests/turnout.mjs` | Concurrent votes, changed choices, pending judge exclusion and final turnout |
 | `node tests/capacity.mjs` | 125 simulated players, three judges, TV rotation and scoring |
 | `node scripts/check-inference.mjs` | Fresh model and cached weights with downloads blocked |
 | `node tests/live-media.mjs` | Shared suggestion, original prompt recovery and audible playback attempt |

@@ -636,7 +636,6 @@ dialog::backdrop {
   margin-bottom: 6px;
   text-wrap: balance;
 }
-#review,
 .write-in {
   display: flex;
   align-items: center;
@@ -644,16 +643,101 @@ dialog::backdrop {
   flex-wrap: wrap;
   margin: 12px 0;
 }
+#review {
+  margin: 12px 0;
+  padding: 12px;
+  background: #edf3ff;
+  border: 1px solid #829fc9;
+  color: #183e7a;
+}
+#review strong,
+#turnout {
+  font-size: 17px;
+}
 #review button {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) 2.2em;
+  width: 100%;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
   font-size: 18px;
-  padding: 9px 19px;
+  font-weight: bold;
+  margin: 7px 0;
+  padding: 8px 12px;
+  color: #162d55;
+}
+#review button b {
+  text-align: right;
+  font:
+    bold 22px/1 Arial,
+    sans-serif;
 }
 #review button[aria-pressed='true'] {
-  background: #1559c9;
-  color: white;
+  outline: 2px solid #174faa;
+  outline-offset: -3px;
+  background: #d9e8ff;
 }
-#review span {
-  color: #173e79;
+#review button[aria-pressed='true'] span:first-child::after {
+  content: ' ✓';
+}
+#review button:disabled {
+  opacity: 1;
+}
+.vote-track {
+  height: 22px;
+  padding: 2px;
+  border: 1px inset #8b99aa;
+  background: white;
+  border-radius: 2px;
+}
+.vote-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#88db63, #339218 55%, #5dbc37);
+}
+[data-choice='reroll'] .vote-track i {
+  background: linear-gradient(#77b6ff, #1559c9 55%, #3784ef);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vote-track i {
+    transition: width 0.18s ease;
+  }
+}
+#review button:last-child {
+  margin-bottom: 0;
+}
+#lastVote {
+  margin: 8px 0;
+  color: #234577;
+}
+.tv #turnout,
+.tv #review strong,
+.tv #review button b {
+  font-size: 26px;
+}
+.tv .vote-track {
+  height: 28px;
+}
+@media (max-width: 600px) {
+  body[data-phase='review'] #reels {
+    display: none;
+  }
+  #review {
+    padding: 8px;
+  }
+  #review strong,
+  #turnout {
+    font-size: 14px;
+  }
+  #review .between {
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  #review button {
+    padding: 10px 8px;
+    grid-template-columns: 4.6em minmax(0, 1fr) 2em;
+  }
 }
 #prompt small {
   display: block;

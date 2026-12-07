@@ -293,6 +293,48 @@ const phases = {
   judging: 'Time’s up · Judging',
   results: 'Round complete',
 }
+// Update the existing buttons in place so another vote cannot interrupt a tap.
+function renderVote(s) {
+  const open = s.phase === 'review'
+  $('review').hidden = !open
+  const last = s.lastReview
+  const showLast = last && ['spinning', 'running', 'paused'].includes(s.phase)
+  $('lastVote').hidden = !showLast
+  if (showLast) {
+    const result = last.outcome === 'reroll' ? 'Rerolled' : 'Kept'
+    $('lastVote').textContent =
+      result +
+      (last.override ? ' by host' : '') +
+      ' · ' +
+      last.keep +
+      ' keep, ' +
+      last.reroll +
+      ' reroll · ' +
+      last.voted +
+      ' of ' +
+      last.eligible +
+      ' voted'
+  }
+  if (!open) return
+  const { keep, reroll, mine } = s.review
+  const voted = s.review.voted ?? keep + reroll
+  const eligible =
+    s.review.eligible ??
+    1 + s.players.length + s.judges.filter((j) => j.approved).length
+  const turnout = voted + ' of ' + eligible + ' voted'
+  if ($('turnout').textContent !== turnout) $('turnout').textContent = turnout
+  const allowed = s.approved || s.role === 'host'
+  for (const row of $('review').querySelectorAll('[data-choice]')) {
+    const key = row.dataset.choice,
+      count = s.review[key],
+      selected = mine === key
+    row.disabled = !allowed
+    row.setAttribute('aria-pressed', String(selected))
+    row.querySelector('b').textContent = count
+    row.querySelector('i').style.width =
+      (voted ? (100 * count) / voted : 0) + '%'
+  }
+}
 function render(s) {
   const home = !s.code,
     host = s.role === 'host',
@@ -359,20 +401,7 @@ function render(s) {
       )
   }
   const votes = s.voteCount ?? s.judges.filter((j) => j.voted).length
-  $('review').hidden = p !== 'review'
-  if (p === 'review') {
-    const choice = (value, label) =>
-      `<button data-do="decide" data-choice="${value}" aria-pressed="${s.review.mine === value}">${label} · ${s.review[value]}</button>`
-    set(
-      'review',
-      (s.approved || host
-        ? choice('keep', 'Keep') + choice('reroll', 'Reroll')
-        : 'Awaiting approval') +
-        '<span>' +
-        (s.review.reroll > s.review.keep ? 'Reroll at zero' : 'Start at zero') +
-        '</span>',
-    )
-  }
+  renderVote(s)
   let controls = ''
   if (host)
     controls = home
@@ -446,9 +475,11 @@ function render(s) {
     ? ''
     : '<h2>Judges (' +
       s.judges.length +
-      ') · ' +
-      votes +
-      ' voted</h2>' +
+      ')' +
+      (['judging', 'results'].includes(p)
+        ? ' · ' + votes + (votes === 1 ? ' final ballot' : ' final ballots')
+        : '') +
+      '</h2>' +
       (judges ? '<div class="roster">' + judges + '</div>' : '')
   const pager =
     tv && pages > 1
