@@ -239,11 +239,11 @@
   gap: 5px;
 }
 .hr-edit-reel > label {
-  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-columns: 98px minmax(0, 1fr);
   align-items: center;
 }
 .hr-edit-reel details {
-  margin-left: 62px;
+  margin-left: 102px;
   min-width: 0;
 }
 .hr-edit-reel summary {
@@ -340,4 +340,19 @@
 }
 .hr-rail img {
   transform: scaleX(-1);
+}
+@media (max-width: 370px) {
+  .hr-actions button {
+    padding-inline: 7px;
+  }
+  .hr-actions button:last-child {
+    margin-left: 1px;
+  }
+  .hr-rail li {
+    flex-direction: column;
+    font-size: 12px;
+  }
+  .hr-edit-reel > label {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

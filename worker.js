@@ -1,10 +1,13 @@
+import { validatePitch } from './public/pitch.js'
+import { randomWord } from './dictionary.js'
+
 // Each room owns its clock and membership. Only this Worker can call the
 // object's internal create endpoint. The public route always assigns the code.
 const WEEK = 7 * 86400000
 const MAX_BODY = 160000
 const blank = '0'.repeat(256)
 class Problem extends Error {
-  constructor(message, status) {
+  constructor(message, status = 400) {
     super(message)
     this.status = status
   }
@@ -50,24 +53,41 @@ function config(input) {
   )
   check(
     Array.isArray(input.wheels) && input.wheels.length === 3,
-    'Set up three reels.',
+    'Set up three constraints.',
   )
-  const { rules = [], showRules = true } = input
+  const {
+    rules = [],
+    showRules = true,
+    graceSeconds = 0,
+    interpret = false,
+  } = input
+  check(
+    Number.isInteger(graceSeconds) && graceSeconds >= 0 && graceSeconds <= 120,
+    'Choose a review time from 0 to 120 whole seconds.',
+  )
+  check(
+    typeof interpret === 'boolean',
+    'Choose whether to interpret the prompt.',
+  )
   check(Array.isArray(rules) && rules.length <= 16, 'Enter up to 16 rules.')
   check(typeof showRules === 'boolean', 'Choose whether to show the rules.')
   return {
     minutes: input.minutes,
+    graceSeconds,
+    interpret,
     rules: rules.map((rule) => field(rule, 'Rule', 120)),
     showRules,
     wheels: input.wheels.map((w) => {
-      const label = field(w?.label, 'Reel name', 32)
+      const label = field(w?.label, 'Constraint name', 32)
+      if (w.source === 'dictionary')
+        return { label, source: 'dictionary', items: [] }
       check(
         Array.isArray(w.items) && w.items.length >= 1 && w.items.length <= 100,
-        'Give each reel 1 to 100 entries.',
+        'Give each constraint 1 to 100 entries.',
       )
       return {
         label,
-        items: w.items.map((item) => field(item, 'Reel entry', 100)),
+        items: w.items.map((item) => field(item, 'Constraint entry', 100)),
       }
     }),
   }
@@ -98,22 +118,73 @@ function link(value) {
 function freshRound(room) {
   Object.assign(room, {
     phase: 'lobby',
+    drawId: null,
+    reviewEnd: null,
+    reviewPending: false,
+    interpretation: '',
+    originalOnly: false,
     start: null,
     end: null,
     remaining: null,
     picks: [],
   })
+  room.members = room.members.filter((m) => !m.manual)
   for (const member of room.members) {
+    member.choice = null
     if (member.role === 'player')
       Object.assign(member, { progress: 0, note: '', url: '' })
-    if (member.role === 'judge') member.ballot = []
+    if (member.role !== 'player') member.ballot = []
   }
+}
+function draw(room, at) {
+  const picks = room.config.wheels.map((w) =>
+    w.source === 'dictionary' ? null : w.items[randomIndex(w.items.length)],
+  )
+  const used = new Set(
+    [...picks.filter(Boolean), ...room.picks].map((s) => s.toLowerCase()),
+  )
+  for (const [i, pick] of picks.entries()) {
+    if (pick !== null) continue
+    picks[i] = randomWord(randomIndex, used)
+    used.add(picks[i].toLowerCase())
+  }
+  room.picks = picks
+  room.drawId = crypto.randomUUID()
+  room.interpretation = ''
+  room.originalOnly = false
+  for (const m of room.members) m.choice = null
+  room.start = at + 5000
+  room.reviewEnd = room.start + (room.config.graceSeconds ?? 0) * 1000
+  room.reviewPending = room.reviewEnd > room.start
+  room.end = room.reviewEnd + Math.round(room.config.minutes * 60000)
+  room.phase = 'timed'
+}
+function review(room, me) {
+  const counts = { keep: 0, reroll: 0, mine: me?.choice ?? null }
+  for (const m of room.members) {
+    if (m.approved && m.choice) counts[m.choice]++
+  }
+  return counts
+}
+function voters(room) {
+  const judges = room.members.filter((m) => m.role === 'judge' && m.approved)
+  return judges.length ? judges : room.members.filter((m) => m.role === 'host')
+}
+function drawId(room) {
+  return room.drawId ?? (room.start == null ? null : 'legacy-' + room.start)
+}
+function nextAlarm(room) {
+  return room.reviewPending
+    ? Math.min(room.reviewEnd, room.expires)
+    : room.expires
 }
 // Compute time boundaries on every request, including writes. A suspended host
 // tab or a sleeping Durable Object cannot extend the submission deadline.
 function phaseAt(room, now) {
   if (room.phase !== 'timed') return room.phase
-  return now < room.start ? 'spinning' : now < room.end ? 'running' : 'judging'
+  if (now < room.start) return 'spinning'
+  if (now < room.reviewEnd) return 'review'
+  return now < room.end ? 'running' : 'judging'
 }
 function member(role, name, picture) {
   return {
@@ -135,6 +206,9 @@ function join(room, data, now) {
     'Entry has closed for this round.',
     409,
   )
+  return addMember(room, role, data)
+}
+function addMember(room, role, data) {
   check(room.members.length <= 128, 'This room is full.', 409)
   const name = field(data.name, 'Display name', 32)
   check(
@@ -156,7 +230,33 @@ function act(room, me, data, now) {
     )
   const requireRole = (role) =>
     check(me.role === role && me.approved, 'Permission denied.', 403)
+  const currentDraw = () =>
+    check(
+      drawId(room) && data.drawId === drawId(room),
+      'The draw has changed. Refresh and try again.',
+      409,
+    )
+  if (data.drawId !== undefined) currentDraw()
   switch (data.type) {
+    case 'decide':
+      during('review')
+      currentDraw()
+      check(me.approved, 'Permission denied.', 403)
+      check(['keep', 'reroll'].includes(data.choice), 'Choose keep or reroll.')
+      me.choice = data.choice
+      return
+    case 'writeIn': {
+      during('judging')
+      check(
+        me.role === 'host' || (me.role === 'judge' && me.approved),
+        'Permission denied.',
+        403,
+      )
+      const entry = addMember(room, 'player', { name: data.name })
+      entry.manual = true
+      entry.token = null
+      return
+    }
     case 'avatar':
       me.avatar = avatar(data.avatar)
       return
@@ -174,7 +274,7 @@ function act(room, me, data, now) {
       me.url = link(field(data.url ?? me.url, 'Project link', 2048, false))
       return
     case 'vote': {
-      requireRole('judge')
+      check(voters(room).includes(me), 'Permission denied.', 403)
       during('judging')
       const b = data.ballot
       check(
@@ -206,12 +306,36 @@ function act(room, me, data, now) {
       break
     case 'spin':
       during('lobby')
-      room.picks = room.config.wheels.map(
-        (w) => w.items[randomIndex(w.items.length)],
-      )
-      room.start = now + 5000
-      room.end = room.start + Math.round(room.config.minutes * 60000)
-      room.phase = 'timed'
+      draw(room, now)
+      break
+    case 'interpret':
+      during('spinning', 'review', 'running')
+      currentDraw()
+      check(room.config.interpret, 'Interpretation is disabled.', 409)
+      check(!room.originalOnly, 'Using the original prompt.', 409)
+      const text = field(data.text, 'Interpretation', 320)
+      try {
+        room.interpretation = validatePitch(text)
+      } catch {
+        throw new Problem('Invalid pitch.')
+      }
+      break
+    case 'original':
+      currentDraw()
+      room.originalOnly = true
+      room.interpretation = ''
+      break
+    case 'proceed':
+      during('review')
+      currentDraw()
+      room.reviewPending = false
+      room.reviewEnd = now
+      room.end = now + Math.round(room.config.minutes * 60000)
+      break
+    case 'reroll':
+      during('review')
+      currentDraw()
+      draw(room, now)
       break
     case 'pause':
       during('running')
@@ -232,7 +356,7 @@ function act(room, me, data, now) {
       break
     case 'approve':
     case 'remove': {
-      during('lobby', 'spinning', 'running', 'paused', 'judging')
+      during('lobby', 'spinning', 'review', 'running', 'paused', 'judging')
       const target = room.members.find(
         (m) => m.id === data.id && m.role !== 'host',
       )
@@ -240,9 +364,10 @@ function act(room, me, data, now) {
       if (data.type === 'approve') {
         check(target.role === 'judge', 'Select a judge.')
         target.approved = true
+        me.ballot = []
       } else {
         room.members = room.members.filter((m) => m !== target)
-        for (const judge of room.members.filter((m) => m.role === 'judge')) {
+        for (const judge of room.members.filter((m) => m.ballot)) {
           judge.ballot = judge.ballot.filter((id) => id !== target.id)
         }
       }
@@ -251,7 +376,8 @@ function act(room, me, data, now) {
     case 'publish':
       during('judging')
       check(
-        room.members.some((m) => m.ballot?.length),
+        !room.members.some((m) => m.role === 'player') ||
+          voters(room).some((m) => m.ballot?.length),
         'Wait for at least one vote.',
         409,
       )
@@ -268,10 +394,8 @@ function scores(room) {
   const rows = room.members
     .filter((m) => m.role === 'player')
     .map(({ id }) => ({ id, score: 0 }))
-  for (const judge of room.members.filter(
-    (m) => m.role === 'judge' && m.approved,
-  )) {
-    judge.ballot.forEach((id, i) => {
+  for (const judge of voters(room)) {
+    judge.ballot?.forEach((id, i) => {
       rows.find((r) => r.id === id).score += 3 - i
     })
   }
@@ -285,11 +409,17 @@ function versionAt(room, now) {
   return (room.revision ?? 0) + '/' + phaseAt(room, now)
 }
 function activeRoom(room, now) {
-  check(room && room.expires > now, 'Room not found. Check the six digits.', 404)
+  check(
+    room && room.expires > now,
+    'Room not found. Check the six digits.',
+    404,
+  )
   return room
 }
 function session(room, token) {
-  const member = room.members.find((m) => m.token === token)
+  const member = room.members.find(
+    (m) => !m.manual && m.token && m.token === token,
+  )
   check(member, 'Session ended. Join the room again.', 401)
   return member
 }
@@ -299,7 +429,8 @@ function view(room, me, now) {
   const phase = phaseAt(room, now)
   const players = room.members
     .filter((m) => m.role === 'player')
-    .map(({ id, name, avatar, progress, note, url }) => ({
+    .map(({ id, name, avatar, progress, note, url, manual = false }) => ({
+      manual,
       id,
       name,
       avatar,
@@ -318,7 +449,20 @@ function view(room, me, now) {
     }))
   return {
     code,
-    config: { rules: [], showRules: true, ...config },
+    config: {
+      rules: [],
+      showRules: true,
+      graceSeconds: 0,
+      interpret: false,
+      ...config,
+    },
+    drawId: drawId(room),
+    reviewEnd: room.reviewEnd ?? room.start,
+    review: review(room, me),
+    interpretation: room.interpretation ?? '',
+    originalOnly: !!room.originalOnly,
+    canJudge: voters(room).includes(me),
+    voteCount: voters(room).filter((m) => m.ballot?.length).length,
     picks,
     start,
     end,
@@ -350,7 +494,13 @@ export class Room {
   async wait(room, now, signal) {
     const phase = phaseAt(room, now)
     const boundary =
-      phase === 'spinning' ? room.start : phase === 'running' ? room.end : Infinity
+      phase === 'spinning'
+        ? room.start
+        : phase === 'review'
+          ? room.reviewEnd
+          : phase === 'running'
+            ? room.end
+            : Infinity
     const delay = Math.min(20000, boundary - now, room.expires - now)
     let timer, done
     try {
@@ -368,20 +518,52 @@ export class Room {
       signal.removeEventListener('abort', done)
     }
   }
+  async commit(room) {
+    // Publish the new revision and enqueue storage before yielding. This keeps
+    // concurrent requests on the same draw even if they wake simultaneously.
+    room.revision = (room.revision ?? 0) + 1
+    this.room = room
+    await Promise.all([
+      this.ctx.storage.put('room', room),
+      this.ctx.storage.setAlarm(nextAlarm(room)),
+    ])
+    this.wake()
+  }
+  settle(now) {
+    if (
+      !this.room?.reviewPending ||
+      now < this.room.reviewEnd ||
+      now >= this.room.expires
+    )
+      return
+    const room = structuredClone(this.room)
+    const { keep, reroll } = review(room)
+    // Anchor the next draw to the actual deadline even after a delayed alarm.
+    // An entirely missed second review has no votes and proceeds automatically.
+    if (reroll > keep) draw(room, room.reviewEnd)
+    room.reviewPending = now < room.reviewEnd
+    return this.commit(room)
+  }
   async alarm() {
     if (!this.room) return
-    if (this.room.expires > Date.now()) {
-      await this.ctx.storage.setAlarm(this.room.expires)
+    const now = Date.now()
+    if (now >= this.room.expires) {
+      await this.ctx.storage.deleteAll()
+      this.room = undefined
+      this.wake()
       return
     }
-    await this.ctx.storage.deleteAll()
-    this.room = undefined
-    this.wake()
+    return this.settle(now) ?? this.ctx.storage.setAlarm(nextAlarm(this.room))
   }
   async fetch(request) {
     try {
       const { code, route, data } = await request.json()
       let now = Date.now()
+      let transition
+      while ((transition = this.settle(now))) {
+        await transition
+        now = Date.now()
+      }
       let room = this.room
       let me
       if (route === 'create') {
@@ -403,6 +585,10 @@ export class Room {
           ) {
             await this.wait(room, now, request.signal)
             now = Date.now()
+            while ((transition = this.settle(now))) {
+              await transition
+              now = Date.now()
+            }
             room = activeRoom(this.room, now)
             me = session(room, data.token)
           }
@@ -410,16 +596,8 @@ export class Room {
         }
       }
       if (route !== 'state') {
-        room.revision = (room.revision ?? 0) + 1
         room.expires = now + WEEK
-        this.room = room
-        // Queue both writes before yielding. Durable Object output gates keep
-        // responses inside the object until the storage commit succeeds.
-        const writes = [this.ctx.storage.put('room', room)]
-        if (route === 'create')
-          writes.push(this.ctx.storage.setAlarm(room.expires))
-        await Promise.all(writes)
-        this.wake()
+        await this.commit(room)
       }
       return json(view(room, me, now))
     } catch (error) {

@@ -14,7 +14,9 @@ async function post(path, data, status = 200) {
   assert.equal(res.status, status, result.error || path)
   return result
 }
-const host = await post('create', { config: { ...defaultConfig, minutes: 5 } })
+const host = await post('create', {
+  config: { ...defaultConfig, minutes: 5, graceSeconds: 0 },
+})
 const { code } = host
 const act = (user, type, data = {}) =>
   post(code + '/action', { token: user.token, type, ...data })

@@ -334,7 +334,7 @@ export function participantPanel(container, state, action) {
   }
   view.action = action
   if (state.role === 'player') playerTask(view, state)
-  if (state.role === 'judge') judgeTask(view, state)
+  if (state.role !== 'player') judgeTask(view, state)
 }
 function playerTask(view, state) {
   const p = state.players.find((p) => p.id === state.id)
@@ -346,6 +346,7 @@ function playerTask(view, state) {
     const tips = {
       lobby: 'Waiting for the spin.',
       spinning: 'Get ready to build!',
+      review: 'Vote above.',
       judging: 'Time’s up. The judges are voting.',
       results: 'The results are in.',
     }
@@ -400,31 +401,64 @@ function playerTask(view, state) {
 
 function judgeTask(view, state) {
   const players = state.players
+  const eligible = state.canJudge || state.role === 'host'
   const mode =
     state.phase === 'results'
       ? 'Voting has closed.'
-      : !state.approved
+      : !eligible
         ? 'Awaiting host approval.'
         : state.phase !== 'judging'
           ? 'Voting opens at zero.'
-          : !players.length
-            ? 'No players to rank.'
-            : 'vote'
-  const key = JSON.stringify([mode, players.map((p) => [p.id, p.name])])
+          : 'vote'
+  const round = state.drawId || state.start
+  if (mode !== 'vote') {
+    if (view.phase !== mode) view.task.textContent = mode
+    view.phase = mode
+    view.write = null
+    return
+  }
+  if (!view.write || view.round !== round) {
+    view.round = round
+    view.task.innerHTML =
+      '<form class="write-in"><input required maxlength="32" aria-label="Write-in name" placeholder="Name or team"><button>Add write-in</button><span role="status"></span></form><div data-ranking></div>'
+    view.write = view.task.querySelector('.write-in')
+    const input = view.write.querySelector('input')
+    view.write.onsubmit = (e) => {
+      e.preventDefault()
+      const name = input.value.trim()
+      if (!name) return
+      send(
+        view.write.querySelector('button'),
+        view.write.querySelector('[role=status]'),
+        async () => {
+          await view.action('writeIn', { name, drawId: round })
+          input.value = ''
+          input.focus()
+        },
+        '',
+      )
+    }
+    view.phase = null
+  }
+  const target = view.task.querySelector('[data-ranking]')
+  const key = JSON.stringify([
+    state.canJudge,
+    players.map((p) => [p.id, p.name]),
+  ])
   if (view.phase === key) return
-  const previous = view.task.querySelectorAll('select')
+  const previous = target.querySelectorAll('select')
   const draft = previous.length
     ? [...previous].map((s) => s.value)
     : state.ballot || []
   view.phase = key
-  if (mode !== 'vote') {
-    view.task.textContent = mode
+  if (!state.canJudge || !players.length) {
+    target.replaceChildren()
     return
   }
   const options = players
     .map((p) => `<option value="${escape(p.id)}">${escape(p.name)}</option>`)
     .join('')
-  view.task.innerHTML = `<form class="px-update"><strong>Rank the projects</strong>
+  target.innerHTML = `<form class="px-update"><strong>Rank the projects</strong>
     <span>Edit until results are revealed.</span>
     ${['1st · 3 points', '2nd · 2 points', '3rd · 1 point']
       .slice(0, players.length)
@@ -435,7 +469,7 @@ function judgeTask(view, state) {
       .join('')}
     <button type="submit" class="primary">${state.ballot?.length ? 'Update vote' : 'Cast vote'}</button>
     <span role="status">${state.ballot?.length ? 'Vote recorded.' : ''}</span></form>`
-  const form = view.task.querySelector('form'),
+  const form = target.querySelector('form'),
     selects = [...form.querySelectorAll('select')],
     status = form.querySelector('[role=status]'),
     button = form.querySelector('button')
@@ -465,7 +499,7 @@ function judgeTask(view, state) {
       button,
       status,
       async () => {
-        await view.action('vote', { ballot })
+        await view.action('vote', { ballot, drawId: state.drawId })
         button.textContent = 'Update vote'
       },
       'Vote recorded.',

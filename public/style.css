@@ -629,7 +629,54 @@ dialog::backdrop {
 }
 
 .join-address {
-  font: 15px/1.35 Tahoma, Arial, sans-serif;
+  font:
+    15px/1.35 Tahoma,
+    Arial,
+    sans-serif;
   margin-bottom: 6px;
   text-wrap: balance;
+}
+#review,
+.write-in {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+#review button {
+  font-size: 18px;
+  padding: 9px 19px;
+}
+#review button[aria-pressed='true'] {
+  background: #1559c9;
+  color: white;
+}
+#review span {
+  color: #173e79;
+}
+#prompt small {
+  display: block;
+  font:
+    15px/1.45 Pixel,
+    Tahoma,
+    sans-serif;
+  margin-top: 6px;
+}
+#modelStatus {
+  color: #384d6b;
+}
+.write-in input {
+  width: 210px;
+  max-width: 100%;
+}
+.tv[data-phase='review'] .hr-face {
+  min-height: 110px;
+  padding: 8px;
+}
+.tv[data-phase='review'] .hr-face img {
+  width: 44px;
+}
+.tv #review button {
+  font-size: 23px;
 }

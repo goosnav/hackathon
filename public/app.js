@@ -1,3 +1,4 @@
+import { radio } from './music.js'
 import qr from './qr.js'
 import { defaultConfig, renderReels, configEditor } from './reels.js'
 import { joinPanel, participantPanel, avatarHTML } from './participants.js'
@@ -10,6 +11,12 @@ const esc = (s) =>
         c
       ],
   )
+let music = () => {}
+try {
+  music = radio($('music'))
+} catch {
+  $('music').hidden = true
+}
 const params = new URLSearchParams(location.search)
 let code = params.get('room') || params.get('join') || ''
 const key = (c) => 'hackathon.room.' + c
@@ -75,10 +82,10 @@ $('help').onclick = () =>
   modal(
     'Quick help',
     `
-<p><b>Host</b> · Set up a room. Share the code. Approve judges.</p>
+<p><b>Host</b> · Set up a room. Share the code. Approve judges or rank entries yourself.</p>
 <p><b>Players</b> · Join on your device. Post progress and a demo.</p>
-<p><b>Judges</b> · Rank up to three projects when time expires.</p>
-<p>Votes score 3, 2 and 1 points. Ties share a place.</p>
+<p><b>Judges</b> · Add missing names and rank up to three projects.</p>
+<p>More reroll votes than keep votes gives everyone a fresh draw. Ties start the round.</p><p>Votes score 3, 2 and 1 points. Ties share a place.</p>
 <p>Keep this browser for access. Rooms expire after seven inactive days.</p>`,
   )
 async function api(path, data, signal) {
@@ -114,8 +121,16 @@ function enter(s) {
   poll()
 }
 let waiting
-async function action(type, fields = {}) {
-  if (busy) throw Error('Wait for the previous change to finish.')
+// Preserve click order even when two approvals or a spin arrive before
+// the first response. Bind each change to the draw visible at click time.
+let changes = Promise.resolve()
+function action(type, fields = {}) {
+  const data = { ...(state.drawId ? { drawId: state.drawId } : {}), ...fields }
+  const result = changes.then(() => sendAction(type, data))
+  changes = result.catch(() => {})
+  return result
+}
+async function sendAction(type, fields) {
   busy = true
   revision++
   waiting?.abort()
@@ -157,18 +172,22 @@ async function poll() {
     message('network', 'Reconnecting… ' + e.message)
   }
   const boundary =
-    state?.phase === 'spinning'
-      ? state.start
-      : state?.phase === 'running'
-        ? state.end
-        : Infinity
+    state?.phase === 'review'
+      ? state.reviewEnd
+      : state?.phase === 'spinning'
+        ? state.start
+        : state?.phase === 'running'
+          ? state.end
+          : Infinity
   setTimeout(
     poll,
     Math.max(
       120,
       Math.min(
         document.hidden ? 5000 : state?.role === 'host' ? 500 : 1800,
-        boundary - Date.now() - offset + 20,
+        boundary > Date.now() + offset
+          ? boundary - Date.now() - offset + 20
+          : 1500,
       ),
     ),
   )
@@ -177,12 +196,77 @@ function accept(s) {
   state = s
   offset = s.now - Date.now()
   render(s)
+  try {
+    music(s)
+  } catch {
+    message('network', 'Radio unavailable. The round continues.')
+  }
+  runInterpreter(s)
+}
+
+// Only the host loads weights. A failed or stale suggestion cannot change the
+// clock, voting, original constraints or a later draw.
+let job = null
+function runInterpreter(s) {
+  const enabled = s.role === 'host' && s.config.interpret
+  const key =
+    !enabled || s.interpretation || s.originalOnly
+      ? null
+      : s.phase === 'lobby'
+        ? 'warm'
+        : ['spinning', 'review', 'running'].includes(s.phase)
+          ? s.drawId
+          : null
+  if (!key) {
+    job?.controller.abort()
+    job = null
+    message('modelStatus', '')
+    return
+  }
+  if (job?.key === key) return
+  const previous = job
+  const controller = new AbortController()
+  job = { key, controller }
+  if (previous?.key !== 'warm') previous?.controller.abort()
+  const current = () =>
+    job?.controller === controller && !controller.signal.aborted
+  const onStatus = (text) => {
+    if (current()) message('modelStatus', String(text).slice(0, 120))
+  }
+  ;(async () => {
+    const model = await import('./interpreter.js')
+    if (!current()) return
+    const options = { signal: controller.signal, onStatus }
+    if (key === 'warm') {
+      await model.warmup(options)
+      onStatus('Local model ready')
+      return
+    }
+    const text = await model.interpret(
+      s.picks,
+      s.config.wheels.map((w) => w.label),
+      options,
+    )
+    if (!current()) return
+    if (typeof text !== 'string' || !text.trim() || text.length > 320)
+      throw Error('Invalid suggestion')
+    // The normal room listener receives the result. Never replace a newer
+    // snapshot with a background request that may have finished out of order.
+    await api(s.code + '/action', {
+      token: local.token,
+      type: 'interpret',
+      drawId: key,
+      text,
+    })
+    onStatus('')
+  })().catch(() => onStatus('Using the original prompt.'))
 }
 function tick() {
   const s = state
   if (!s) return
   const ms =
     {
+      review: s.reviewEnd - Date.now() - offset,
       paused: s.remaining,
       running: s.end - Date.now() - offset,
       judging: 0,
@@ -203,6 +287,7 @@ const button = (type, label, cls = '', id = '') =>
 const phases = {
   lobby: 'Round length',
   spinning: 'Drawing the challenge…',
+  review: 'Vote closes in',
   running: 'Time left',
   paused: 'Paused',
   judging: 'Time’s up · Judging',
@@ -261,14 +346,41 @@ function render(s) {
           s.picks.map((x) => '“' + x + '”').join(' + ') +
           '.'
   }
-  $('prompt').textContent = prompt
-  const votes = s.judges.filter((j) => j.voted).length
+  const suggested = p !== 'spinning' && s.interpretation
+  $('prompt').textContent = suggested || prompt
+  if (suggested) {
+    const original = document.createElement('small')
+    original.textContent = s.picks.join(' · ')
+    $('prompt').append(original)
+    if (host)
+      original.insertAdjacentHTML(
+        'beforeend',
+        ' ' + button('original', 'Use original'),
+      )
+  }
+  const votes = s.voteCount ?? s.judges.filter((j) => j.voted).length
+  $('review').hidden = p !== 'review'
+  if (p === 'review') {
+    const choice = (value, label) =>
+      `<button data-do="decide" data-choice="${value}" aria-pressed="${s.review.mine === value}">${label} · ${s.review[value]}</button>`
+    set(
+      'review',
+      (s.approved || host
+        ? choice('keep', 'Keep') + choice('reroll', 'Reroll')
+        : 'Awaiting approval') +
+        '<span>' +
+        (s.review.reroll > s.review.keep ? 'Reroll at zero' : 'Start at zero') +
+        '</span>',
+    )
+  }
   let controls = ''
   if (host)
     controls = home
       ? button('create', 'Set up hackathon…', 'primary go')
       : {
-          lobby: button('spin', 'Spin & start', 'primary go'),
+          lobby: button('spin', 'Spin', 'primary go'),
+          review:
+            button('proceed', 'Start now') + button('reroll', 'Reroll now'),
           running: button('pause', 'Pause') + button('finish', 'End early'),
           paused:
             button('resume', 'Resume', 'primary') +
@@ -276,12 +388,16 @@ function render(s) {
           judging:
             (votes
               ? button('publish', 'Reveal winners', 'primary')
-              : 'Waiting for votes') + button('reset', 'New round'),
+              : !s.players.length && !s.judges.some((j) => j.approved)
+                ? button('publish', 'Finish solo')
+                : 'Waiting for votes') + button('reset', 'New round'),
           results: button('reset', 'New round', 'primary'),
         }[p] || ''
   set('controls', controls)
   $('winners').hidden = p !== 'results'
-  if (p === 'results')
+  if (p === 'results' && !s.results.length)
+    set('winners', '<h1>Round complete</h1>')
+  else if (p === 'results')
     set(
       'winners',
       '<h1>Hackathon winners</h1><div class="podium">' +
@@ -289,7 +405,7 @@ function render(s) {
           .filter((r) => r.rank <= 3 && r.score > 0)
           .map((r) => {
             const player = s.players.find((x) => x.id === r.id)
-            return `<div class="place r${r.rank}"><b>${['', '1st', '2nd', '3rd'][r.rank]}</b>${avatarHTML(player)}${esc(player.name)}<br><small>${r.score} pt${r.score === 1 ? '' : 's'}</small></div>`
+            return `<div class="place r${r.rank}"><b>${['', '1st', '2nd', '3rd'][r.rank]}</b>${player.manual ? '' : avatarHTML(player)}${esc(player.name)}<br><small>${r.score} pt${r.score === 1 ? '' : 's'}</small></div>`
           })
           .join('') +
         '</div>',
@@ -303,20 +419,19 @@ function render(s) {
     ' playing  ·  ' +
     s.judges.filter((j) => j.approved).length +
     ' judging'
-  if (!host) {
-    $('invite').parentElement.hidden = true
-    $('personal').hidden = false
-    participantPanel($('personal'), s, action)
-  }
+  if (!host) $('invite').parentElement.hidden = true
+  $('personal').hidden = host && p !== 'judging'
+  if (!$('personal').hidden) participantPanel($('personal'), s, action)
   const remove = (x) =>
     host && !tv && p !== 'results' ? button('remove', 'Remove', '', x.id) : ''
   const pages = Math.max(1, Math.ceil(s.players.length / 16))
   page %= pages
   const shown = tv ? s.players.slice(page * 16, page * 16 + 16) : s.players
   const players = shown
-    .map(
-      (x) =>
-        `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${esc(x.name)}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
+    .map((x) =>
+      x.manual
+        ? `<div class="person"><b>${esc(x.name)}</b>${remove(x)}</div>`
+        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${esc(x.name)}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
     )
     .join('')
   const judges = s.judges
@@ -327,13 +442,14 @@ function render(s) {
     .join('')
   $('board').hidden = false
   const pending = s.judges.some((j) => !j.approved)
-  const judgeList =
-    '<h2>Judges (' +
-    s.judges.length +
-    ') · ' +
-    votes +
-    ' voted</h2>' +
-    (judges ? '<div class="roster">' + judges + '</div>' : '')
+  const judgeList = !s.judges.length
+    ? ''
+    : '<h2>Judges (' +
+      s.judges.length +
+      ') · ' +
+      votes +
+      ' voted</h2>' +
+      (judges ? '<div class="roster">' + judges + '</div>' : '')
   const pager =
     tv && pages > 1
       ? button('prev', '‹') +
@@ -390,14 +506,19 @@ document.addEventListener('click', async (e) => {
   const warnings = {
     remove: 'Remove this person and their votes or entry?',
     finish: 'Stop the timer and close submissions now?',
-    reset:
-      'Clear the prompt, progress, demos and votes? Everyone stays in the room.',
+    reset: 'Clear this round, including write-ins and votes?',
     publish: 'Close voting and show the winners to everyone?',
   }
+  if (type === 'publish' && !state.players.length)
+    warnings.publish = 'Finish without rankings?'
   if (warnings[type] && !confirm(warnings[type])) return
   b.disabled = true
   try {
     if (type === 'create') setup()
+    else if (type === 'decide')
+      await action(type, { drawId: state.drawId, choice: b.dataset.choice })
+    else if (type === 'proceed' || type === 'reroll')
+      await action(type, { drawId: state.drawId })
     else if (type === 'visibility')
       await action(type, { showRules: state.config.showRules === false })
     else if (type === 'prev' || type === 'next') {
@@ -407,7 +528,11 @@ document.addEventListener('click', async (e) => {
       await navigator.clipboard.writeText(inviteURL())
       b.textContent = 'Copied!'
       setTimeout(() => (b.textContent = 'Copy join link'), 1800)
-    } else await action(type, { id })
+    } else
+      await action(type, {
+        id,
+        ...(state.drawId ? { drawId: state.drawId } : {}),
+      })
   } catch (err) {
     report(err)
   } finally {
@@ -475,49 +600,3 @@ if (code && local) {
   recent()
   preview()
 }
-
-function cue(id) {
-  if (!/^[\w-]{11}$/.test(id)) return
-  localStorage.setItem('hackathon.mix', JSON.stringify(id))
-  $('mix').value = [...$('mix').options].some((o) => o.value === id)
-    ? id
-    : 'custom'
-  $('custom').hidden = $('mix').value !== 'custom'
-  $('watch').href = 'https://www.youtube.com/watch?v=' + id
-  $('video').innerHTML =
-    '<button aria-label="Play music" style="--cover:url(https://i.ytimg.com/vi/' +
-    id +
-    '/hqdefault.jpg)"><span>▶ Play</span></button>'
-  $('video').firstElementChild.onclick = () => {
-    const frame = document.createElement('iframe')
-    frame.title = 'Lock-in radio on YouTube'
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
-    frame.referrerPolicy = 'strict-origin-when-cross-origin'
-    frame.src =
-      'https://www.youtube-nocookie.com/embed/' +
-      id +
-      '?autoplay=1&playsinline=1&loop=1&playlist=' +
-      id
-    $('video').replaceChildren(frame)
-  }
-}
-$('mix').onchange = () => {
-  $('custom').hidden = $('mix').value !== 'custom'
-  if ($('custom').hidden) cue($('mix').value)
-  else $('custom').firstElementChild.focus()
-}
-$('custom').onsubmit = (e) => {
-  e.preventDefault()
-  let id = $('custom').firstElementChild.value.trim()
-  try {
-    const u = new URL(id)
-    id = u.searchParams.get('v') || u.pathname.split('/').filter(Boolean).pop()
-  } catch {}
-  if (!/^[\w-]{11}$/.test(id)) {
-    message('error', 'Paste a YouTube video link.')
-    return
-  }
-  message('error', '')
-  cue(id)
-}
-cue(read('hackathon.mix', '8b3fqIBrNW0'))

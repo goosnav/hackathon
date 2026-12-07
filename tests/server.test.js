@@ -216,7 +216,7 @@ test('rules survive reload, reach every role and default safely in old rooms', a
   evict()
   assert.deepEqual((await state(player)).config, h.config)
   const rules = Array(16).fill('x'.repeat(120))
-  const updated = { ...config, rules, showRules: false }
+  const updated = { ...h.config, rules, showRules: false }
   await act(h, 'configure', { config: updated })
   evict()
   for (const viewer of [h, player, judge]) {
@@ -270,7 +270,11 @@ test('long polls wake on writes, recheck removed sessions and reject stale versi
   const h = await create()
   const p = await join(h, 'player', 'Pat')
   const poll = (m, status) =>
-    post(h.code + '/state', { token: m.token, wait: true, version: m.version }, status)
+    post(
+      h.code + '/state',
+      { token: m.token, wait: true, version: m.version },
+      status,
+    )
   assert.equal((await poll(h)).version, p.version)
   evict()
   assert.equal((await state(h)).version, p.version)
@@ -347,4 +351,239 @@ test('pending polls are bounded and abort frees a waiting slot', async (t) => {
   const changed = await act(h, 'spin')
   const results = await Promise.all(pending)
   assert.ok(results.every((r) => r.version === changed.version))
+})
+
+test('review votes are revisable, ties keep, and only approved members decide', async (t) => {
+  const { create, join, act, state, advance } = harness(t)
+  const h = await create(),
+    p = await join(h, 'player', 'Pat'),
+    j = await join(h, 'judge', 'Jay')
+  await act(h, 'configure', {
+    config: { ...config, graceSeconds: 20, interpret: true },
+  })
+  const spin = await act(h, 'spin')
+  const { drawId } = spin
+  assert.equal(spin.reviewEnd, spin.start + 20000)
+  assert.equal(spin.end, spin.reviewEnd + 60000)
+  await act(h, 'interpret', {
+    drawId,
+    text: 'Sell a tiny business to local bakers.',
+  })
+  await act(p, 'interpret', { drawId, text: 'No.' }, 403)
+  await act(h, 'interpret', { drawId, text: 'x'.repeat(321) }, 400)
+  await act(p, 'decide', { drawId, choice: 'keep' }, 409)
+  advance(5000)
+  assert.equal((await state(h)).phase, 'review')
+  await act(p, 'update', { progress: 1 }, 409)
+  await act(j, 'decide', { drawId, choice: 'keep' }, 403)
+  await act(h, 'approve', { id: j.id })
+  await act(j, 'decide', { drawId, choice: 'reroll' })
+  await act(h, 'remove', { id: j.id })
+  await act(h, 'decide', { drawId, choice: 'reroll' })
+  await act(p, 'decide', { drawId, choice: 'reroll' })
+  const changed = await act(p, 'decide', { drawId, choice: 'keep' })
+  assert.deepEqual(changed.review, { keep: 1, reroll: 1, mine: 'keep' })
+  advance(20000)
+  await act(h, 'reroll', { drawId }, 409)
+  const running = await state(h)
+  assert.equal(running.phase, 'running')
+  assert.equal(running.drawId, drawId)
+  assert.equal(running.interpretation, 'Sell a tiny business to local bakers.')
+  assert.equal(running.end - running.now, 60000)
+  await act(h, 'interpret', { drawId, text: '<b>bad output</b>' }, 400)
+  await act(p, 'original', { drawId }, 403)
+  await act(h, 'original', { drawId })
+  assert.equal((await state(p)).interpretation, '')
+  await act(
+    h,
+    'interpret',
+    { drawId, text: 'Sell a tiny business to local bakers.' },
+    409,
+  )
+})
+
+test('concurrent review alarms and reads reroll exactly once, stale draw actions fail', async (t) => {
+  const { create, join, act, state, advance, alarm, alarms, evict } = harness(t)
+  const h = await create(),
+    p = await join(h, 'player', 'Pat')
+  await act(h, 'configure', {
+    config: { ...config, graceSeconds: 10, interpret: true },
+  })
+  const first = await act(h, 'spin')
+  assert.equal(alarms.get(h.code), first.reviewEnd)
+  advance(5000)
+  await act(h, 'interpret', {
+    drawId: first.drawId,
+    text: 'Sell a tiny business to local bakers.',
+  })
+  await act(p, 'decide', { drawId: first.drawId, choice: 'reroll' })
+  evict()
+  advance(10000)
+  const [a, b] = await Promise.all([
+    state(h),
+    state(p),
+    alarm(h.code),
+    alarm(h.code),
+  ])
+  assert.equal(a.phase, 'spinning')
+  assert.notEqual(a.drawId, first.drawId)
+  assert.equal(a.drawId, b.drawId)
+  assert.equal(a.start, first.reviewEnd + 5000)
+  assert.equal(a.interpretation, '')
+  assert.deepEqual(a.review, { keep: 0, reroll: 0, mine: null })
+  assert.equal(alarms.get(h.code), a.reviewEnd)
+  advance(5000)
+  for (const type of ['decide', 'proceed', 'reroll', 'interpret']) {
+    await act(
+      h,
+      type,
+      { drawId: first.drawId, choice: 'keep', text: 'Stale' },
+      409,
+    )
+  }
+  await act(p, 'proceed', { drawId: a.drawId }, 403)
+  const third = await act(h, 'reroll', { drawId: a.drawId })
+  advance(6000)
+  const run = await act(h, 'proceed', { drawId: third.drawId })
+  assert.equal(run.phase, 'running')
+  assert.equal(run.end, run.now + 60000)
+  assert.equal(run.reviewEnd, run.now)
+})
+
+test('a sleeping room catches up to both missed reviews and the original deadline', async (t) => {
+  const { create, act, state, advance, evict, alarm } = harness(t)
+  const h = await create()
+  await act(h, 'configure', { config: { ...config, graceSeconds: 5 } })
+  const first = await act(h, 'spin')
+  advance(5000)
+  await act(h, 'decide', { drawId: first.drawId, choice: 'reroll' })
+  evict()
+  advance(200000)
+  await alarm(h.code)
+  const final = await state(h)
+  assert.notEqual(final.drawId, first.drawId)
+  assert.equal(final.phase, 'judging')
+  assert.equal(final.end, first.reviewEnd + 5000 + 5000 + 60000)
+  assert.deepEqual((await act(h, 'publish')).results, [])
+})
+
+test('manual entries are shared, cannot log in, and ballots track judge and roster changes', async (t) => {
+  const { create, join, act, state, advance, post } = harness(t)
+  const h = await create(),
+    j = await join(h, 'judge', 'Jay'),
+    p = await join(h, 'player', 'Pat')
+  const { drawId } = await act(h, 'spin')
+  await act(h, 'interpret', { drawId, text: 'Disabled' }, 409)
+  advance(65000)
+  assert.equal((await state(h)).canJudge, true)
+  await act(p, 'writeIn', { name: 'Fake' }, 403)
+  await act(j, 'writeIn', { name: 'Fake' }, 403)
+  const added = await act(h, 'writeIn', { name: 'Sam' })
+  const sam = added.players.find((x) => x.manual)
+  assert.equal(sam.name, 'Sam')
+  await post(h.code + '/state', { token: null }, 401)
+  await post(h.code + '/state', {}, 401)
+  await act(h, 'writeIn', { name: ' sam ' }, 409)
+  await act(h, 'vote', { drawId: 'stale', ballot: [sam.id] }, 409)
+  assert.equal(
+    (await act(h, 'vote', { drawId, ballot: [sam.id] })).voteCount,
+    1,
+  )
+  const approved = await act(h, 'approve', { id: j.id })
+  assert.equal(approved.canJudge, false)
+  assert.equal(approved.voteCount, 0)
+  assert.deepEqual(approved.ballot, [])
+  await act(h, 'vote', { ballot: [p.id] }, 403)
+  await act(j, 'writeIn', { name: 'Jo' })
+  await act(j, 'vote', { ballot: [p.id, sam.id] })
+  await act(h, 'remove', { id: p.id })
+  assert.deepEqual((await state(j)).ballot, [sam.id])
+  const removed = await act(h, 'remove', { id: j.id })
+  assert.equal(removed.canJudge, true)
+  assert.equal(removed.voteCount, 0)
+  await act(h, 'publish', {}, 409)
+  await act(h, 'vote', { ballot: [sam.id] })
+  assert.equal((await act(h, 'publish')).results[0].id, sam.id)
+  const next = await act(h, 'reset')
+  assert.deepEqual(next.players, [])
+  assert.equal(next.voteCount, 0)
+})
+
+test('dictionary draws use distinct words and validate review configuration', async (t) => {
+  const { create, act } = harness(t)
+  const h = await create()
+  for (const invalid of [
+    { graceSeconds: -1 },
+    { graceSeconds: 121 },
+    { graceSeconds: 1.5 },
+    { interpret: 1 },
+  ]) {
+    await act(h, 'configure', { config: { ...config, ...invalid } }, 400)
+  }
+  const wheels = config.wheels.map(({ label }) => ({
+    label,
+    source: 'dictionary',
+    items: [],
+  }))
+  await act(h, 'configure', {
+    config: { ...config, wheels, graceSeconds: 120 },
+  })
+  const spin = await act(h, 'spin')
+  assert.equal(new Set(spin.picks).size, 3)
+  assert.ok(
+    spin.picks.every((word) => typeof word === 'string' && word.length > 0),
+  )
+  assert.deepEqual(spin.config.wheels, wheels)
+})
+
+test('legacy timed rooms retain their deadline, tokens and picks without a review', async (t) => {
+  const { create, act, state, disk, evict, advance } = harness(t)
+  const h = await create()
+  const first = await act(h, 'spin')
+  const old = disk.get(h.code)
+  old.config = structuredClone(config)
+  for (const key of ['reviewEnd', 'reviewPending', 'interpretation', 'drawId'])
+    delete old[key]
+  evict()
+  advance(5000)
+  const active = await state(h)
+  assert.equal(active.phase, 'running')
+  assert.equal(active.end, first.end)
+  assert.deepEqual(active.picks, first.picks)
+  assert.equal(active.config.graceSeconds, 0)
+  assert.equal(active.reviewEnd, active.start)
+  assert.ok(active.drawId)
+  await act(h, 'finish')
+  const added = await act(h, 'writeIn', {
+    drawId: active.drawId,
+    name: 'Offline',
+  })
+  await act(h, 'vote', { drawId: active.drawId, ballot: [added.players[0].id] })
+  assert.equal((await act(h, 'publish')).results[0].score, 3)
+})
+
+test('a waiting review client receives the committed reroll at the boundary', async (t) => {
+  const { create, act, state, advance, post } = harness(t)
+  const h = await create()
+  await act(h, 'configure', { config: { ...config, graceSeconds: 4 } })
+  const { drawId } = await act(h, 'spin')
+  advance(5000)
+  const voted = await act(h, 'decide', { drawId, choice: 'reroll' })
+  let fire
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
+    assert.equal(ms, 4000)
+    fire = fn
+  })
+  const waiting = post(h.code + '/state', {
+    token: h.token,
+    version: voted.version,
+    wait: true,
+  })
+  await turn()
+  advance(4000)
+  fire()
+  const next = await waiting
+  assert.equal(next.phase, 'spinning')
+  assert.notEqual(next.drawId, drawId)
+  assert.equal(next.version, (await state(h)).version)
 })

@@ -33,6 +33,8 @@
             </h2>
             <div class="pane">
               <select id="mix" aria-label="Music mix">
+                <option value="shuffle">Shuffle on start</option>
+                <option value="off">Off</option>
                 <option value="8b3fqIBrNW0">Lofi Girl · Study mix</option>
                 <option value="_jH2oTNRe7g">Lofi Girl · Cozy autumn</option>
                 <option value="z6C-HMY7dKo">Synthwave · Coding mix</option>
@@ -66,7 +68,9 @@
             <div id="winners" hidden></div>
             <div id="reels"></div>
             <p id="prompt" aria-live="polite"></p>
-            <div id="rules" hidden></div><div id="console">
+            <small id="modelStatus" role="status" hidden></small>
+            <div id="rules" hidden></div>
+            <div id="console">
               <div>
                 <strong id="phase"></strong
                 ><output id="timer" role="timer" aria-live="off"></output>
@@ -74,6 +78,7 @@
               <div id="controls"></div>
             </div>
           </section>
+          <section id="review" hidden></section>
           <section id="personal" hidden></section>
           <section id="board" hidden></section>
           <noscript>Enable JavaScript to run a hackathon.</noscript>

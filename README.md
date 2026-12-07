@@ -1,26 +1,51 @@
 # Goosnav Hackathon
 
-[Open the live host and join screen](https://goosnav-hackathon.quantumsnav.workers.dev/). No installation or Cloudflare setup is needed to run an event.
+[Open the hackathon](https://goosnav-hackathon.quantumsnav.workers.dev/)
 
-## Run a round
+## Host a round
 
-1. Select **Set up hackathon** on the computer connected to the TV. Choose the time, rules and three reels. The default is one hour. Each reel draws one line with equal probability. Try Random word or Constraint, or edit the entries.
-2. Select **Create room**, then **TV view**. Players and judges scan the QR code or enter the six digits on the same website. Each person uses their own browser. A team can share a player. Everyone can draw a 16 × 16 portrait.
-3. Approve the judges you recognize. **Hide on TV** hides rules on the host screen. Players and judges retain their copy. Rules are honor-based. Start the radio on the projector if you want music. You can paste a YouTube video link. Some videos restrict embedding.
-4. Select **Spin & start**. The third reel stops after five seconds and the shared countdown starts. Players can send percentages, notes and demo links until time expires. The host can pause, resume or end early. TV view rotates through 16 players every 12 seconds. Use the arrows to change pages.
-5. Judges rank up to three projects. First earns 3 points, second 2 and third 1. Judges can revise their ballot until the host selects **Reveal winners**. Check the vote count first. Tied scores share a place. Only entries with points appear on the podium.
-6. Save a screenshot if you want a record. **New round** keeps the roster and settings and clears submissions, votes and results.
+1. On the TV computer, choose **Set up hackathon**. Pick the time, rules and three constraints.
+2. Select **Create room** and **TV view**. Players and judges join on their own devices with the QR code or six digits. Approve the judges you recognize.
+3. Select **Spin**. Everyone gets 20 seconds by default to keep or reroll. More reroll votes than keep votes gives a fresh draw and vote. A tie, including zero votes, starts the round. Set the grace period to zero to skip voting.
+4. When the build starts, the host radio shuffles three YouTube mixes. If autoplay is blocked, press play. You can choose a video or turn music off.
+5. Players share progress, notes and a demo link before time expires. TV view rotates through groups of 16. Rules stay on personal screens even if hidden on the TV.
 
-## Access and storage
+## Pick winners
 
-Anyone can host. Treat the room code as an invitation. Anyone with it can join during an open phase and see the roster, progress and links. Judges need host approval. Ballots stay private. The host can remove people before results. Rooms allow up to 128 participants plus the host.
+Everyone uses the same roster. The host and approved judges can add missing names during judging. If nobody joins, add names manually or select **Finish solo**.
 
-Keep the original browser profile and its site data. **My rooms** on the home screen restores access on that device. The six digits alone cannot recover host control. Each room expires seven days after its last change. Music is local to each device.
+Approved judges rank up to three entries for 3, 2 and 1 points. With no approved judges, the host ranks them. Approving a judge replaces the host ballot. Only totals appear on the podium. Ties share a place.
+
+Check the vote count before selecting **Reveal winners**. Save a screenshot for your records. **New round** clears write-ins, submissions and votes. Connected names and settings carry over.
+
+## Prompts
+
+The default product, customer and revenue lists give 512,000 combinations. Edit the lists or swap in other constraints. **Random word** samples the full [bundled English list](dictionary/README.md) of 274,137 entries. Rare and offensive words can appear. A dictionary draw skips the last draw’s words and duplicates within the same prompt.
+
+**Interpret the prompt with AI** is optional and off by default. The host browser runs SmolLM2 135M Instruct Q4_0 in a separate worker using Wllama. It downloads about 90 MiB from this site on first use and caches verified weights when possible. No inference service or API key is involved. The room receives the resulting suggestion. The raw constraints stay visible. Select **Use original** to discard a poor suggestion. Invalid, stale or failed generations never hold up the timer.
+
+## Access
+
+Anyone can host. Treat the code as an invitation. Members can see names, portraits, progress and links. Rules are honor-based. The limit is 128 players, judges and write-ins combined, plus the host.
+
+Keep the original browser profile and site data. **My rooms** restores access there. A room code alone cannot restore host control. Rooms expire seven days after the last change.
 
 ## Development
 
-Use Node 22.23 or compatible, npm and Chrome. Run `npm ci`, then `npm run dev`. Open the printed local URL. Run `npm test` for room tests and `node tests/browser.mjs` for a full round against localhost port 8787. Set BASE_URL to exercise a deployment. Each browser run creates an isolated room. For a separate capacity check, run `node tests/capacity.mjs`. It joins 125 simulated players and three judges, posts progress, checks TV pagination and votes.
+Use Node 22.23 or compatible, npm and Chrome. Run `npm ci` and `npm run dev`. The app uses one Cloudflare Worker and one SQLite Durable Object per room. Server deadlines and alarms resolve votes even if the host disconnects.
 
-Run `npm run deploy` with Wrangler authenticated to the intended Cloudflare account. The included configuration publishes static assets, creates the SQLite Durable Object binding and sets IP limits on creation and joining. No separate database, secrets or YouTube API key are required. There is no automatic Git deployment. Room polling consumes Worker and Durable Object requests. Check account quotas before large events.
+The npm dev and deploy scripts prepare the optional model from the neighboring Homunculus cache, a file specified by `SMOLLM_GGUF`, or a pinned Hugging Face download. Generated weights stay out of Git. The build verifies SHA-256 and splits the file for Cloudflare. Set `REQUIRE_INFERENCE=1` to fail the build if preparation fails.
 
-The Worker enforces roles, deadlines and scoring. The browser draws the reels, timer, portraits and charts. The wizard uses Klerf from the Goosnav 3D character library. The Shopify theme supplied the fonts, wallpaper and Goosnav icons. The local QR encoder is Kazuhiko Arase’s MIT-licensed qrcode-generator 2.0.4. Music streams from YouTube.
+Run `npm test` for deterministic checks. Browser checks default to localhost port 8787. Set `BASE_URL` to test an isolated Worker. Each room test creates temporary data.
+
+| Command | Coverage |
+| --- | --- |
+| `node tests/browser.mjs` | Wizard, phone portraits, tied review, timer, reload, voting, podium |
+| `node tests/room-modes.mjs` | Rerolls, slow approvals, shared write-ins, solo play, unavailable media |
+| `node tests/capacity.mjs` | 125 simulated players, three judges, TV rotation and scoring |
+| `node scripts/check-inference.mjs` | Fresh model and cached weights with downloads blocked |
+| `node tests/live-media.mjs` | Shared suggestion, original prompt recovery and audible playback attempt |
+
+Test a separate Worker with its own name and storage before release. Deploy with `REQUIRE_INFERENCE=1 npm run deploy` from an authenticated checkout. Git pushes do not deploy this Worker automatically. Worker requests and storage count toward the Cloudflare account’s usage.
+
+Klerf comes from the Goosnav 3D character library. The Shopify theme supplied the XP assets. The QR encoder is Kazuhiko Arase’s MIT-licensed qrcode-generator. Model and runtime licenses are in public/.
