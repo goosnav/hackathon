@@ -10,7 +10,6 @@
   box-shadow:
     inset 1px 1px white,
     inset -1px -1px #938f80;
-  border-radius: 4px;
 }
 .hr-column {
   display: flex;
@@ -28,7 +27,6 @@
   text-shadow: 1px 1px #14366f;
   border: 1px solid #194587;
   border-bottom: none;
-  border-radius: 3px 3px 0 0;
   background: linear-gradient(#76adfb, #286adc 18%, #1754c0 78%, #16489c);
   box-shadow: inset 1px 0 #83aff3;
 }
@@ -51,7 +49,7 @@
   border-color: #3e4051 #838782 #85847d #414351;
   box-shadow:
     1px 1px white,
-    inset 0 2px 4px #17172166;
+    inset 1px 1px #17172166;
 }
 .hr-viewport::before,
 .hr-viewport::after {
@@ -164,7 +162,6 @@
   width: 22px;
   height: 22px;
   border: 1px solid #acc8ff;
-  border-radius: 50%;
 }
 .hr-rail li[aria-current] {
   font-weight: bold;
