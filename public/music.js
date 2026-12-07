@@ -3,8 +3,7 @@
 export function radio(root) {
   const mix = root.querySelector('#mix'),
     custom = root.querySelector('#custom')
-  const video = root.querySelector('#video'),
-    watch = root.querySelector('#watch')
+  const video = root.querySelector('#video')
   const tracks = [...mix.options]
     .map((o) => o.value)
     .filter((id) => /^[\w-]{11}$/.test(id))
@@ -28,9 +27,8 @@ export function radio(root) {
     if (choice === 'off') return
     const [id, ...rest] = playlist()
     last = id
-    watch.href = 'https://www.youtube.com/watch?v=' + id
     const frame = document.createElement('iframe')
-    frame.title = 'Lock-in radio on YouTube'
+    frame.title = 'Radio'
     frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
     frame.src =
@@ -54,10 +52,8 @@ export function radio(root) {
         : 'custom'
     custom.hidden = mix.value !== 'custom'
     video.replaceChildren()
-    watch.parentElement.hidden = choice === 'off'
     if (choice === 'off') return
     const id = choice === 'shuffle' ? tracks[0] : choice
-    watch.href = 'https://www.youtube.com/watch?v=' + id
     const button = document.createElement('button')
     button.setAttribute('aria-label', 'Play music')
     button.style.setProperty(
@@ -91,7 +87,12 @@ export function radio(root) {
     cue(id)
     play()
   }
-  cue(choice)
+  // Saved selections from the old lineup follow the new shuffle.
+  cue(
+    ['8b3fqIBrNW0', '_jH2oTNRe7g', 'z6C-HMY7dKo'].includes(choice)
+      ? 'shuffle'
+      : choice,
+  )
   return (s) => {
     if (s.role !== 'host' || s.phase !== 'running') return
     const round = s.drawId || String(s.start)
