@@ -65,10 +65,30 @@ try {
     let portrait
     if (paint) {
       await page.tap('summary')
+      const preview = page.locator('summary .pixel-avatar')
+      const initial = await preview.getAttribute('src')
+      const canvas = page.locator('canvas')
+      // The starter has a red ember from the storefront fire goose.
+      assert.deepEqual(
+        await canvas.evaluate((el) =>
+          Array.from(el.getContext('2d').getImageData(90, 30, 1, 1).data),
+        ),
+        [237, 32, 56, 255],
+      )
+      await page.tap('[data-random]')
+      assert.notEqual(await preview.getAttribute('src'), initial)
+      await page.tap('[data-undo]')
+      assert.equal(await preview.getAttribute('src'), initial)
       await page.tap('[data-clear]')
+      assert.deepEqual(
+        await canvas.evaluate((el) =>
+          Array.from(el.getContext('2d').getImageData(90, 30, 1, 1).data),
+        ),
+        [255, 255, 255, 255],
+      )
       await page.tap('[data-color="4"]')
       await page.tap('canvas')
-      portrait = await page.locator('summary .pixel-avatar').getAttribute('src')
+      portrait = await preview.getAttribute('src')
       await fits(page)
     }
     await page.click('.px-join [type=submit]')

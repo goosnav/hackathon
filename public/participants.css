@@ -146,6 +146,12 @@
   padding: 3px 5px;
   color: #252525;
 }
+@media (max-width: 450px) {
+  .px-tools {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @media (pointer: coarse) {
   .px-form button,
   .px-form select,

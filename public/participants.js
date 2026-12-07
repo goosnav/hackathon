@@ -21,25 +21,74 @@ const names =
   'White Ink Gray Brown Red Orange Yellow Green Turquoise Blue Purple Pink Peach Lime Sky Cream'.split(
     ' ',
   )
-const goose = [
-  'eeeeeeeeeeeeeeee',
-  'eeeeee11111eeeee',
-  'eeeee1000001eeee',
-  'eeee100000001eee',
-  'eeee100000001eee',
-  'eeee100001001eee',
-  'eeee10000101111e',
-  'eeee100000155551',
-  'eeee10000001111e',
-  'eeee10000001eeee',
-  'eeee1000001eeeee',
-  'eee10000001eeeee',
-  'ee100000001eeeee',
-  'e1000000001eeeee',
-  '10000000001eeeee',
-  '00000000001eeeee',
+// The fire goose and clover use 16px versions of the storefront icons.
+const fireGoose = [
+  '.5..............',
+  '..5.4...........',
+  '...546c3........',
+  '....46053.......',
+  '...450cc33......',
+  '.....3c00055....',
+  '....600010555...',
+  '....450000......',
+  '.....0000.......',
+  '.....0000.......',
+  '......0000......',
+  '......00000.....',
+  '......000000....',
+  '.....0000000....',
+  '....000000000...',
+  '...00000000000..',
 ].join('')
-const clean = (a) => (/^[0-9a-f]{256}$/i.test(a) ? a.toLowerCase() : goose)
+const goose = [
+  '................',
+  '......11111.....',
+  '.....1000001....',
+  '....100000001...',
+  '....100000001...',
+  '....100001001...',
+  '....10000101111.',
+  '....100000155551',
+  '....10000001111.',
+  '....10000001....',
+  '....1000001.....',
+  '...10000001.....',
+  '..100000001.....',
+  '.1000000001.....',
+  '10000000001.....',
+  '00000000001.....',
+].join('')
+const clover = [
+  '................',
+  '......1111......',
+  '.....1d771......',
+  '.....1d777......',
+  '.....17771......',
+  '...1117771771...',
+  '..1d771d77771...',
+  '..17777777771...',
+  '..11777717771...',
+  '...1111711711...',
+  '.......771......',
+  '.......171......',
+  '......171.......',
+  '......171.......',
+  '......111.......',
+  '................',
+].join('')
+const backgrounds = [...'ed7b96']
+const firePortraits = backgrounds.map((color) =>
+  fireGoose.replaceAll('.', color),
+)
+const presets = [
+  ...firePortraits,
+  ...[goose, clover].flatMap((sprite) =>
+    backgrounds.map((color) => sprite.replaceAll('.', color)),
+  ),
+]
+const pick = (values) => values[Math.floor(Math.random() * values.length)]
+const clean = (a) =>
+  /^[0-9a-f]{256}$/i.test(a) ? a.toLowerCase() : firePortraits[0]
 const escape = (s) =>
   String(s ?? '').replace(
     /[&<>"']/g,
@@ -78,6 +127,7 @@ function painter(root, initial, onChange) {
     <button type="button" data-tool="erase">Eraser</button>
     <button type="button" data-undo>Undo</button>
     <button type="button" data-clear>Clear</button>
+    <button type="button" data-random>Random</button>
     </div><div class="px-well"><canvas width="320" height="320" tabindex="0" role="application"
     aria-label="16 by 16 pixel portrait. Use arrows to move, Space to paint, Delete to erase."></canvas></div>
     <div class="px-palette">${colors.map((c, i) => `<button type="button" title="${names[i]}" aria-label="${names[i]}" data-color="${i.toString(16)}"></button>`).join('')}</div>
@@ -150,9 +200,14 @@ function painter(root, initial, onChange) {
       save()
       pixels.fill('0')
     }
+    if (b.hasAttribute('data-random')) {
+      const current = read()
+      save()
+      pixels = [...pick(presets.filter((preset) => preset !== current))]
+    }
     if (b.hasAttribute('data-undo') && history.length)
       pixels = [...history.pop()]
-    if (b.hasAttribute('data-clear') || b.hasAttribute('data-undo')) changed()
+    if (b.matches('[data-clear],[data-random],[data-undo]')) changed()
     else render()
   }
   function paint(i) {
@@ -265,7 +320,7 @@ async function send(button, status, fn, message = '') {
 
 export function joinPanel(container, code, join) {
   panels.delete(container)
-  const initial = goose.replaceAll('e', 'ed7b96'[Math.floor(Math.random() * 6)])
+  const initial = pick(firePortraits)
   container.innerHTML = `<form class="px-form px-join">
     <label>Room code<input name="code" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 digits" value="${escape(code)}" required></label>
     <label>Your name<input name="nickname" maxlength="32" autocomplete="nickname" required pattern=".*\\S.*"></label>
