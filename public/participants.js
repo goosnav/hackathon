@@ -1,3 +1,5 @@
+import { projects, projectId } from './projects.js'
+
 // A portrait is one palette index per pixel, in row-major order.
 const colors = [
   '#ffffff',
@@ -443,6 +445,10 @@ function playerTask(view, state) {
       }
     }
   }
+  if (p.team) {
+    const group = projects(state.players).find((g) => g.id === projectId(p))
+    view.task.querySelector('strong').textContent = group.name
+  }
   if (active) {
     const button = view.task.querySelector('button')
     if (state.phase === 'paused') {
@@ -456,7 +462,7 @@ function playerTask(view, state) {
 }
 
 function judgeTask(view, state) {
-  const players = state.players
+  const players = projects(state.players)
   const eligible = state.canJudge || state.role === 'host'
   const mode =
     state.phase === 'results'
@@ -520,7 +526,7 @@ function judgeTask(view, state) {
       .slice(0, players.length)
       .map(
         (label, i) =>
-          `<label>${label}<select ${i ? '' : 'required'}><option value="">Choose a player</option>${options}</select></label>`,
+          `<label>${label}<select ${i ? '' : 'required'}><option value="">Choose a project</option>${options}</select></label>`,
       )
       .join('')}
     <button type="submit" class="primary">${state.ballot?.length ? 'Update vote' : 'Cast vote'}</button>

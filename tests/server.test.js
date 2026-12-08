@@ -716,3 +716,75 @@ test('review turnout follows membership until the host closes it, then survives 
     mine: null,
   })
 })
+
+test('early teams survive rerolls, reload, late joins and individual removals', async (t) => {
+  const { post, join, act, state, advance, evict } = harness(t)
+  const h = await post('create', {
+    config: { ...config, teams: 'before', graceSeconds: 10 },
+  })
+  const seats = []
+  for (let i = 0; i < 17; i++) seats.push(await join(h, 'player', 'P' + i))
+  const judge = await join(h, 'judge', 'Judge')
+  await act(h, 'approve', { id: judge.id })
+  const first = await act(h, 'spin')
+  const teams = first.players.map((p) => p.team)
+  assert.deepEqual(
+    [...new Set(teams)].map((n) => teams.filter((x) => x === n).length).sort(),
+    [2, 2, 2, 2, 2, 2, 2, 3],
+  )
+  advance(5000)
+  const reroll = await act(h, 'reroll', { drawId: first.drawId })
+  evict()
+  assert.deepEqual(
+    (await state(judge)).players.map((p) => p.team),
+    teams,
+  )
+  const late = await join(h, 'player', 'Late')
+  assert.ok(late.players.at(-1).team)
+  advance(5000)
+  await act(h, 'proceed', { drawId: reroll.drawId })
+  await act(seats[0], 'update', { progress: 50 })
+  await act(h, 'finish')
+  const id = 'team-' + teams[0]
+  await act(judge, 'vote', { ballot: [seats[0].id] }, 400)
+  await act(judge, 'vote', { ballot: [id] })
+  await act(h, 'remove', { id: seats[0].id })
+  assert.deepEqual((await state(judge)).ballot, [id])
+  const results = await act(h, 'publish')
+  assert.equal(results.results.length, 8)
+  assert.deepEqual(results.results[0], { id, rank: 1, score: 3 })
+  assert.ok((await act(h, 'reset')).players.every((p) => !p.team))
+})
+
+test('late teams form only on lock, including zero grace and delayed alarms', async (t) => {
+  const { post, join, act, state, advance, evict, alarm } = harness(t)
+  for (const mode of ['zero', 'timeout', 'override']) {
+    const h = await post('create', {
+      config: {
+        ...config,
+        teams: 'after',
+        graceSeconds: mode === 'zero' ? 0 : 10,
+      },
+    })
+    const a = await join(h, 'player', 'A')
+    const spin = await act(h, 'spin')
+    assert.ok(!spin.players[0].team)
+    if (mode !== 'zero') {
+      advance(5000)
+      await act(a, 'decide', { choice: 'reroll', drawId: spin.drawId })
+      advance(15000)
+      const next = await state(a)
+      assert.equal(next.phase, 'review')
+      assert.ok(!next.players[0].team)
+      await join(h, 'player', 'B')
+      if (mode === 'override') await act(h, 'proceed', { drawId: next.drawId })
+    }
+    advance(10000)
+    await alarm(h.code)
+    evict()
+    const locked = await state(a)
+    assert.equal(locked.phase, 'running')
+    assert.ok(locked.players.every((p) => p.team === 1))
+    if (mode === 'zero') assert.equal(locked.lastReview, null)
+  }
+})

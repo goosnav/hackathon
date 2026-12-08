@@ -2,6 +2,7 @@ import { radio } from './music.js'
 import qr from './qr.js'
 import { defaultConfig, renderReels, configEditor } from './reels.js'
 import { joinPanel, participantPanel, avatarHTML } from './participants.js'
+import { projects } from './projects.js'
 const $ = (id) => document.getElementById(id)
 const esc = (s) =>
   String(s).replace(
@@ -426,19 +427,26 @@ function render(s) {
   $('winners').hidden = p !== 'results'
   if (p === 'results' && !s.results.length)
     set('winners', '<h1>Round complete</h1>')
-  else if (p === 'results')
+  else if (p === 'results') {
+    const entries = projects(s.players)
     set(
       'winners',
       '<h1>Hackathon winners</h1><div class="podium">' +
         s.results
           .filter((r) => r.rank <= 3 && r.score > 0)
           .map((r) => {
-            const player = s.players.find((x) => x.id === r.id)
-            return `<div class="place r${r.rank}"><b>${['', '1st', '2nd', '3rd'][r.rank]}</b>${player.manual ? '' : avatarHTML(player)}${esc(player.name)}<br><small>${r.score} pt${r.score === 1 ? '' : 's'}</small></div>`
+            const project = entries.find((x) => x.id === r.id)
+            if (!project) return ''
+            const pictures = project.members
+              .filter((m) => !m.manual)
+              .map(avatarHTML)
+              .join('')
+            return `<div class="place r${r.rank}"><b>${['', '1st', '2nd', '3rd'][r.rank]}</b>${pictures}${esc(project.name)}<br><small>${r.score} pt${r.score === 1 ? '' : 's'}</small></div>`
           })
           .join('') +
         '</div>',
     )
+  }
   if (home) return
   $('status').textContent =
     'Room ' +
@@ -453,14 +461,17 @@ function render(s) {
   if (!$('personal').hidden) participantPanel($('personal'), s, action)
   const remove = (x) =>
     host && !tv && p !== 'results' ? button('remove', 'Remove', '', x.id) : ''
-  const pages = Math.max(1, Math.ceil(s.players.length / 16))
+  const roster = [...s.players].sort(
+    (a, b) => (a.team ?? Infinity) - (b.team ?? Infinity),
+  )
+  const pages = Math.max(1, Math.ceil(roster.length / 16))
   page %= pages
-  const shown = tv ? s.players.slice(page * 16, page * 16 + 16) : s.players
+  const shown = tv ? roster.slice(page * 16, page * 16 + 16) : roster
   const players = shown
     .map((x) =>
       x.manual
         ? `<div class="person"><b>${esc(x.name)}</b>${remove(x)}</div>`
-        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${esc(x.name)}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
+        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${x.team ? 'Team ' + x.team + ' · ' : ''}${esc(x.name)}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
     )
     .join('')
   const judges = s.judges
@@ -491,10 +502,18 @@ function render(s) {
         ' ' +
         button('next', '›')
       : ''
+  const teamNotice =
+    p === 'lobby' && s.config.teams === 'before'
+      ? ' · Teams at spin'
+      : ['lobby', 'spinning', 'review'].includes(p) &&
+          s.config.teams === 'after'
+        ? ' · Teams after prompt locks'
+        : ''
   const progress =
     '<h2>Players (' +
     s.players.length +
     ') ' +
+    teamNotice +
     pager +
     '</h2>' +
     (players ? '<div class="roster progress">' + players + '</div>' : '')

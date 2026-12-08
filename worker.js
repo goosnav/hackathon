@@ -1,3 +1,4 @@
+import { projectId } from './public/projects.js'
 import { validatePitch } from './public/pitch.js'
 import { randomWord } from './dictionary.js'
 
@@ -56,11 +57,13 @@ function config(input) {
     'Set up three constraints.',
   )
   const {
+    teams = 'solo',
     rules = [],
     showRules = true,
     graceSeconds = 0,
     interpret = false,
   } = input
+  check(['solo', 'before', 'after'].includes(teams), 'Choose a team setting.')
   check(
     Number.isInteger(graceSeconds) && graceSeconds >= 0 && graceSeconds <= 120,
     'Choose a review time from 0 to 120 whole seconds.',
@@ -73,6 +76,7 @@ function config(input) {
   check(typeof showRules === 'boolean', 'Choose whether to show the rules.')
   return {
     minutes: input.minutes,
+    teams,
     graceSeconds,
     interpret,
     rules: rules.map((rule) => field(rule, 'Rule', 120)),
@@ -118,6 +122,7 @@ function link(value) {
 function freshRound(room) {
   Object.assign(room, {
     phase: 'lobby',
+    teamsFormed: false,
     drawId: null,
     reviewEnd: null,
     reviewPending: false,
@@ -131,11 +136,42 @@ function freshRound(room) {
   })
   room.members = room.members.filter((m) => !m.manual)
   for (const member of room.members) {
+    delete member.team
     member.choice = null
     if (member.role === 'player')
       Object.assign(member, { progress: 0, note: '', url: '' })
     if (member.role !== 'player') member.ballot = []
   }
+}
+function formTeams(room) {
+  if (room.teamsFormed) return
+  const players = room.members.filter((m) => m.role === 'player' && !m.manual)
+  for (let i = players.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1)
+    ;[players[i], players[j]] = [players[j], players[i]]
+  }
+  const count = Math.max(1, Math.floor(players.length / 2))
+  players.forEach((player, i) => {
+    player.team = 1 + (i % count)
+  })
+  room.teamsFormed = true
+}
+function placeLatePlayer(room, player) {
+  const sizes = new Map()
+  for (const m of room.members) {
+    if (m.team) sizes.set(m.team, (sizes.get(m.team) || 0) + 1)
+  }
+  const smallest = Math.min(...sizes.values())
+  const available = [...sizes.keys()].filter(
+    (team) => sizes.get(team) === smallest,
+  )
+  player.team =
+    smallest < 3
+      ? available[randomIndex(available.length)]
+      : Math.max(0, ...sizes.keys()) + 1
+}
+function projectIds(room) {
+  return new Set(room.members.filter((m) => m.role === 'player').map(projectId))
 }
 function draw(room, at) {
   const picks = room.config.wheels.map((w) =>
@@ -204,8 +240,16 @@ function voters(room) {
 function drawId(room) {
   return room.drawId ?? (room.start == null ? null : 'legacy-' + room.start)
 }
+function pendingLock(room) {
+  return (
+    room.reviewPending ||
+    (room.phase === 'timed' &&
+      room.config.teams === 'after' &&
+      !room.teamsFormed)
+  )
+}
 function nextAlarm(room) {
-  return room.reviewPending
+  return pendingLock(room)
     ? Math.min(room.reviewEnd, room.expires)
     : room.expires
 }
@@ -237,7 +281,9 @@ function join(room, data, now) {
     'Entry has closed for this round.',
     409,
   )
-  return addMember(room, role, data)
+  const me = addMember(room, role, data)
+  if (role === 'player' && room.teamsFormed) placeLatePlayer(room, me)
+  return me
 }
 function addMember(room, role, data) {
   check(room.members.length <= 128, 'This room is full.', 409)
@@ -307,16 +353,15 @@ function act(room, me, data, now) {
     case 'vote': {
       check(voters(room).includes(me), 'Permission denied.', 403)
       during('judging')
+      const projects = projectIds(room)
       const b = data.ballot
       check(
         Array.isArray(b) &&
           b.length >= 1 &&
           b.length <= 3 &&
           new Set(b).size === b.length &&
-          b.every((id) =>
-            room.members.some((m) => m.role === 'player' && m.id === id),
-          ),
-        'Rank one to three different players.',
+          b.every((id) => projects.has(id)),
+        'Rank one to three different projects.',
       )
       me.ballot = b
       return
@@ -337,6 +382,7 @@ function act(room, me, data, now) {
       break
     case 'spin':
       during('lobby')
+      if (room.config.teams === 'before') formTeams(room)
       draw(room, now)
       break
     case 'interpret':
@@ -360,6 +406,7 @@ function act(room, me, data, now) {
       during('review')
       currentDraw()
       closeReview(room, 'keep')
+      if (room.config.teams === 'after') formTeams(room)
       room.reviewEnd = now
       room.end = now + Math.round(room.config.minutes * 60000)
       break
@@ -399,8 +446,9 @@ function act(room, me, data, now) {
         me.ballot = []
       } else {
         room.members = room.members.filter((m) => m !== target)
+        const remaining = projectIds(room)
         for (const judge of room.members.filter((m) => m.ballot)) {
-          judge.ballot = judge.ballot.filter((id) => id !== target.id)
+          judge.ballot = judge.ballot.filter((id) => remaining.has(id))
         }
       }
       break
@@ -423,9 +471,7 @@ function act(room, me, data, now) {
   }
 }
 function scores(room) {
-  const rows = room.members
-    .filter((m) => m.role === 'player')
-    .map(({ id }) => ({ id, score: 0 }))
+  const rows = [...projectIds(room)].map((id) => ({ id, score: 0 }))
   for (const judge of voters(room)) {
     judge.ballot?.forEach((id, i) => {
       rows.find((r) => r.id === id).score += 3 - i
@@ -461,7 +507,8 @@ function view(room, me, now) {
   const phase = phaseAt(room, now)
   const players = room.members
     .filter((m) => m.role === 'player')
-    .map(({ id, name, avatar, progress, note, url, manual = false }) => ({
+    .map(({ id, name, avatar, progress, note, url, team, manual = false }) => ({
+      team,
       manual,
       id,
       name,
@@ -482,6 +529,7 @@ function view(room, me, now) {
   return {
     code,
     config: {
+      teams: 'solo',
       rules: [],
       showRules: true,
       graceSeconds: 0,
@@ -564,7 +612,8 @@ export class Room {
   }
   settle(now) {
     if (
-      !this.room?.reviewPending ||
+      !this.room ||
+      !pendingLock(this.room) ||
       now < this.room.reviewEnd ||
       now >= this.room.expires
     )
@@ -572,10 +621,11 @@ export class Room {
     const room = structuredClone(this.room)
     // Anchor the next draw to the actual deadline even after a delayed alarm.
     // An entirely missed second review has no votes and proceeds automatically.
-    if (closeReview(room) === 'reroll') {
+    if (room.reviewPending && closeReview(room) === 'reroll') {
       draw(room, room.reviewEnd)
       if (now >= room.reviewEnd) closeReview(room)
     }
+    if (room.config.teams === 'after' && now >= room.reviewEnd) formTeams(room)
     return this.commit(room)
   }
   async alarm() {

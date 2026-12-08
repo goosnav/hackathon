@@ -21,12 +21,18 @@ async function device() {
   return p
 }
 const click = (p, t) => p.click('[data-do="' + t + '"]')
-async function create(grace = 0) {
+async function create(grace = 0, teams = false) {
   const p = await device()
   await p.goto(base)
   await click(p, 'create')
   await p.getByLabel('Round length (minutes)').fill('0.3')
   await p.getByLabel('Grace period (seconds)').fill(String(grace))
+  if (teams) {
+    assert.ok(await p.getByLabel('Solo', { exact: true }).isChecked())
+    assert.ok(await p.getByLabel('After prompt locks').isHidden())
+    await p.getByLabel('Random teams').check()
+    await p.getByLabel('After prompt locks').check()
+  }
   const next = p.getByRole('button', { name: 'Next >' })
   await next.click()
   await next.click()
@@ -62,6 +68,24 @@ async function vote(p, names) {
   await p.getByText('Vote recorded.').waitFor()
 }
 try {
+  const teamHost = await create(60, true)
+  const teammate = await join(teamHost, 'Ada', 'player')
+  await join(teamHost, 'Bea', 'player')
+  await click(teamHost, 'spin')
+  await teamHost.locator('[data-do=proceed]').waitFor()
+  assert.doesNotMatch(await teamHost.innerText('#board'), /Team 1/)
+  await click(teamHost, 'proceed')
+  const team = 'Team 1 · Ada, Bea'
+  await teammate.getByText(team, { exact: true }).waitFor()
+  await teammate.reload()
+  await teammate.getByText(team, { exact: true }).waitFor()
+  await click(teamHost, 'finish')
+  await vote(teamHost, [team])
+  await click(teamHost, 'publish')
+  await teammate.locator('.place.r1').waitFor()
+  assert.ok((await teammate.innerText('.place.r1')).includes(team))
+  assert.equal(await teammate.locator('.place.r1 img').count(), 2)
+  console.log('Team setup, lock, reload, team ballot and podium passed.')
   const host = await create(6)
   const player = await join(host, 'Rae', 'player')
   await click(host, 'spin')

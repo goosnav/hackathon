@@ -578,6 +578,7 @@ const previewWords = [
 ]
 
 export const defaultConfig = {
+  teams: 'solo',
   graceSeconds: 20,
   interpret: false,
   minutes: 60,
@@ -994,17 +995,13 @@ export function configEditor(
   const steps = element('ol')
   rail.append(guide, steps)
   const content = element('div', 'hr-content')
-  const pages = ['Time', 'Rules', 'Constraints'].map((name, i) => {
+  const pages = ['Round', 'Rules', 'Constraints'].map((name, i) => {
     steps.append(element('li', '', name))
     const page = element('div', 'hr-page')
     const heading = element(
       'h2',
       '',
-      [
-        'How long is the round?',
-        'Choose the rules',
-        'Choose three constraints',
-      ][i],
+      ['Round settings', 'Choose the rules', 'Choose three constraints'][i],
     )
     heading.tabIndex = -1
     page.append(heading)
@@ -1045,12 +1042,25 @@ export function configEditor(
     value: config.graceSeconds ?? 20,
   })
   pages[0].append(
-    element(
-      'small',
-      '',
-      'Vote to keep or reroll. Set 0 to skip.',
-    ),
+    element('small', '', 'Vote to keep or reroll. Set 0 to skip.'),
   )
+  const grouping = element('fieldset', 'hr-teams')
+  grouping.innerHTML = `
+    <legend>Projects</legend>
+    <div><label><input type="radio" name="grouping" value="solo" checked>Solo</label>
+    <label><input type="radio" name="grouping" value="random">Random teams</label></div>
+    <fieldset><legend>Form teams</legend>
+    <div><label><input type="radio" name="timing" value="before" checked>Before the spin</label>
+    <label><input type="radio" name="timing" value="after">After prompt locks</label></div></fieldset>`
+  pages[0].append(grouping)
+  const timing = grouping.querySelector('fieldset')
+  const random = grouping.querySelector('[value=random]')
+  random.checked = ['before', 'after'].includes(config.teams)
+  grouping.querySelector('[value=after]').checked = config.teams === 'after'
+  grouping.onchange = () => {
+    timing.hidden = !random.checked
+  }
+  grouping.onchange()
   const readRules = rulesEditor(pages[1], config)
   const readers = config.wheels.map((wheel, i) =>
     reelEditor(pages[2], wheel, i),
@@ -1061,11 +1071,7 @@ export function configEditor(
     config.interpret ?? false,
   )
   pages[2].append(
-    element(
-      'small',
-      '',
-      'Runs on this device. About 90 MB on first use.',
-    ),
+    element('small', '', 'Runs on this device. About 90 MB on first use.'),
   )
   const error = element('p', 'hr-error')
   error.setAttribute('role', 'alert')
@@ -1110,6 +1116,7 @@ export function configEditor(
     try {
       await save({
         minutes: duration.valueAsNumber,
+        teams: random.checked ? form.elements.timing.value : 'solo',
         graceSeconds: grace.valueAsNumber,
         interpret: interpret.checked,
         ...rules,
