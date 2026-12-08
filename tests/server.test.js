@@ -821,3 +821,41 @@ test('inverted ballots give three distinct places that survive reload', async (t
   for (const viewer of [h, a, j, k])
     assert.deepEqual((await state(viewer)).results, results)
 })
+
+test('late links lose ties, preserve progress and close at publication', async (t) => {
+  const { create, join, act, state, advance, evict } = harness(t)
+  const h = await create()
+  const [a, b, c] = await Promise.all(
+    ['A', 'B', 'C'].map((name) => join(h, 'player', name)),
+  )
+  const j = await join(h, 'judge', 'J')
+  const k = await join(h, 'judge', 'K')
+  for (const judge of [j, k]) await act(h, 'approve', { id: judge.id })
+  await act(h, 'spin')
+  advance(5000)
+  await act(b, 'update', { progress: 40, url: 'https://example.org' })
+  advance(60000)
+  await act(b, 'update', { url: 'https://example.org/' })
+  await act(a, 'update', { url: 'javascript:alert(1)' }, 400)
+  await act(a, 'update', {
+    url: 'https://example.org/a',
+    progress: 100,
+    note: 'late',
+  })
+  await act(a, 'update', { url: '' }, 409)
+  evict()
+  const players = (await state(j)).players
+  assert.equal(players.find((p) => p.id === b.id).late, false)
+  const late = players.find((p) => p.id === a.id)
+  assert.equal(late.late, true)
+  assert.equal(late.progress, 0)
+  assert.equal(late.note, '')
+  await act(j, 'vote', { ballot: [a.id, b.id, c.id] })
+  await act(k, 'vote', { ballot: [c.id, b.id, a.id] })
+  assert.deepEqual(
+    (await act(h, 'publish')).results.map((r) => r.id),
+    [c.id, b.id, a.id],
+  )
+  await act(a, 'update', { url: 'https://example.org/change' }, 409)
+  assert.ok((await act(h, 'reset')).players.every((p) => !p.late))
+})

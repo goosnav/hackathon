@@ -1,4 +1,4 @@
-import { projectId } from './public/projects.js'
+import { projectId, projects } from './public/projects.js'
 import { validatePitch } from './public/pitch.js'
 import { randomWord } from './dictionary.js'
 
@@ -140,7 +140,7 @@ function freshRound(room) {
     delete member.team
     member.choice = null
     if (member.role === 'player')
-      Object.assign(member, { progress: 0, note: '', url: '' })
+      Object.assign(member, { progress: 0, note: '', url: '', late: false })
     if (member.role !== 'player') member.ballot = []
   }
 }
@@ -273,7 +273,9 @@ function member(role, name, picture) {
     id: crypto.randomUUID(),
     token: crypto.randomUUID(),
     approved: role !== 'judge',
-    ...(role === 'judge' ? { ballot: [] } : { progress: 0, note: '', url: '' }),
+    ...(role === 'judge'
+      ? { ballot: [] }
+      : { progress: 0, note: '', url: '', late: false }),
   }
 }
 function join(room, data, now) {
@@ -343,7 +345,20 @@ function act(room, me, data, now) {
       return
     case 'update':
       requireRole('player')
-      during('running')
+      during('running', 'judging')
+      if (phase === 'judging') {
+        check(
+          typeof data.url === 'string' && data.url.trim(),
+          'Only demo links are open.',
+          409,
+        )
+        const url = link(field(data.url, 'Project link', 2048))
+        if (url !== me.url) {
+          me.url = url
+          me.late = true
+        }
+        return
+      }
       check(
         Number.isInteger(data.progress) &&
           data.progress >= 0 &&
@@ -477,8 +492,9 @@ function act(room, me, data, now) {
 }
 function scores(room, drawTies = false) {
   const totals = new Map()
-  for (const id of projectIds(room))
-    totals.set(id, { id, score: 0, first: 0, second: 0 })
+  const players = room.members.filter((m) => m.role === 'player')
+  for (const { id, late } of projects(players))
+    totals.set(id, { id, late, score: 0, first: 0, second: 0 })
   for (const judge of voters(room)) {
     judge.ballot?.forEach((id, i) => {
       const row = totals.get(id)
@@ -492,7 +508,11 @@ function scores(room, drawTies = false) {
   // rooms lack saved standings and must give the same result on every read.
   if (drawTies) shuffle(rows)
   rows.sort(
-    (a, b) => b.score - a.score || b.first - a.first || b.second - a.second,
+    (a, b) =>
+      b.score - a.score ||
+      Number(a.late) - Number(b.late) ||
+      b.first - a.first ||
+      b.second - a.second,
   )
   return rows.map(({ id, score }, i) => ({ id, score, rank: i + 1 }))
 }
@@ -520,16 +540,29 @@ function view(room, me, now) {
   const phase = phaseAt(room, now)
   const players = room.members
     .filter((m) => m.role === 'player')
-    .map(({ id, name, avatar, progress, note, url, team, manual = false }) => ({
-      team,
-      manual,
-      id,
-      name,
-      avatar,
-      progress,
-      note,
-      url,
-    }))
+    .map(
+      ({
+        id,
+        name,
+        avatar,
+        progress,
+        note,
+        url,
+        team,
+        late = false,
+        manual = false,
+      }) => ({
+        late,
+        team,
+        manual,
+        id,
+        name,
+        avatar,
+        progress,
+        note,
+        url,
+      }),
+    )
   const judges = room.members
     .filter((m) => m.role === 'judge')
     .map(({ id, name, avatar, approved, ballot }) => ({

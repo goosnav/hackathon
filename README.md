@@ -8,7 +8,7 @@
 2. Select **Create room** and **TV view**. Players and judges join on their own devices with the QR code or six digits. Approve the judges you recognize.
 3. Select **Spin**. Everyone gets 20 seconds by default to keep or reroll. The bars show each choice’s share of votes cast. Turnout counts the host, players and approved judges once each. Changing a vote moves it. More reroll votes than keep votes gives a fresh draw and vote. A tie, including zero votes, starts the round. Set the grace period to zero to skip voting.
 4. When the build starts, the host radio shuffles the YouTube mixes. If autoplay is blocked, press play. You can choose a video or turn music off.
-5. Players share progress, notes and a demo link before time expires. TV view rotates through groups of 16. Rules stay on personal screens even if hidden on the TV.
+5. Players share progress, notes and a demo link before time expires. Adding or changing a link during judging marks the project late, including the whole team for a team entry. Links close when winners are published. TV view rotates through groups of 16. Rules stay on personal screens even if hidden on the TV.
 
 Random teams form at the first spin or when the prompt locks. Players pair up, with one trio for an odd group of three or more. Rerolls keep assignments. Late arrivals join one of the smallest teams or start a new one when all teams have three. Players report progress individually and judges rank each team once.
 
@@ -16,7 +16,7 @@ Random teams form at the first spin or when the prompt locks. Players pair up, w
 
 Everyone uses the same roster. The host and approved judges can add missing names during judging. If nobody joins, add names manually or select **Finish solo**.
 
-Approved judges rank up to three entries for 3, 2 and 1 points. With no approved judges, the host ranks them. Approving a judge replaces the host ballot. Only totals appear on the podium. Equal points go to more first-place votes, then more second-place votes. The room draws once for exact ties and saves the order. Up to three entries place, even when a remaining entry has zero points.
+Approved judges rank up to three entries for 3, 2 and 1 points. With no approved judges, the host ranks them. Approving a judge replaces the host ballot. Only totals appear on the podium. Equal points favor entries without a late link, then more first-place votes, then more second-place votes. The room draws once for exact ties and saves the order. Up to three entries place, even when a remaining entry has zero points.
 
 Check the vote count before selecting **Reveal winners**. Save a screenshot for your records. **New round** clears write-ins, submissions and votes. Connected names and settings carry over.
 

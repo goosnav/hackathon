@@ -396,14 +396,16 @@ export function participantPanel(container, state, action) {
 function playerTask(view, state) {
   const p = state.players.find((p) => p.id === state.id)
   if (!p) return
-  const active = state.phase === 'running' || state.phase === 'paused'
-  const phase = active ? 'build' : state.phase
+  // Keep the same link field across the deadline so a draft survives.
+  const judging = state.phase === 'judging'
+  const active =
+    state.phase === 'running' || state.phase === 'paused' || judging
+  const phase = active ? 'build/' + state.drawId : state.phase
   if (view.phase !== phase) {
     view.phase = phase
     const tips = {
       lobby: 'Waiting for the spin.',
       spinning: 'Get ready to build!',
-      judging: 'Time’s up. The judges are voting.',
       results: 'The results are in.',
     }
     view.task.innerHTML =
@@ -413,7 +415,7 @@ function playerTask(view, state) {
       <form class="px-update">
       <label>Progress <output>${p.progress}%</output><input name="progress" type="range" min="0" max="100" value="${Number(p.progress)}"></label>
       <label>Project update<input name="note" maxlength="240" placeholder="What did you build?" value="${escape(p.note)}"></label>
-      <label>Demo link (optional)<input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://" value="${escape(p.url)}"></label>
+      <label><span data-link-label>Demo link (optional)</span><input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://" value="${escape(p.url)}"></label>
       <button type="submit" class="primary">Share progress</button><span role="status"></span></form>`
         : tips[phase]
           ? `<p>${tips[phase]}</p>`
@@ -435,12 +437,17 @@ function playerTask(view, state) {
           form.querySelector('button'),
           status,
           () =>
-            view.action('update', {
-              progress: Number(progress.value),
-              note: note.value.trim(),
-              url: normalized,
-            }),
-          'Shared with the room.',
+            view.action(
+              'update',
+              url.required
+                ? { url: normalized }
+                : {
+                    progress: Number(progress.value),
+                    note: note.value.trim(),
+                    url: normalized,
+                  },
+            ),
+          url.required ? 'Link saved.' : 'Shared with the room.',
         )
       }
     }
@@ -448,9 +455,21 @@ function playerTask(view, state) {
   if (p.team) {
     const group = projects(state.players).find((g) => g.id === projectId(p))
     view.task.querySelector('strong').textContent = group.name
+  } else if (p.late) {
+    view.task.querySelector('strong').textContent = p.name + ' · Late'
   }
   if (active) {
     const button = view.task.querySelector('button')
+    const { progress, note, url } = view.task.querySelector('form').elements
+    if (judging && !url.required) {
+      progress.closest('label').hidden = note.closest('label').hidden = true
+      url.required = true
+      view.task.querySelector('[data-link-label]').textContent =
+        'Demo link · Changes count as late'
+      view.task.querySelector('[role=status]').textContent = ''
+      button.disabled = false
+      button.textContent = 'Submit link'
+    }
     if (state.phase === 'paused') {
       button.disabled = true
       button.textContent = 'Round paused'

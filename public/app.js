@@ -85,7 +85,7 @@ $('help').onclick = () =>
     `
 <p><b>Host</b> · Set up a room. Share the code. Approve judges or rank entries yourself.</p>
 <p><b>Players</b> · Join on your device. Post progress and a demo.</p>
-<p><b>Judges</b> · Add missing names and rank up to three projects. Ties go to more firsts, then more seconds, then a random draw.</p>
+<p><b>Judges</b> · Add missing names and rank up to three projects. Late links lose ties. Remaining ties go to more firsts, then more seconds, then a random draw.</p>
 <p>More reroll votes than keep votes gives everyone a fresh draw. Ties start the round.</p><p>Votes score 3, 2 and 1 points. Ties share a place.</p>
 <p>Keep this browser for access. Rooms expire after seven inactive days.</p>`,
   )
@@ -471,7 +471,7 @@ function render(s) {
     .map((x) =>
       x.manual
         ? `<div class="person"><b>${esc(x.name)}</b>${remove(x)}</div>`
-        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${x.team ? 'Team ' + x.team + ' · ' : ''}${esc(x.name)}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
+        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${x.team ? 'Team ' + x.team + ' · ' : ''}${esc(x.name)}${x.late ? ' · Late' : ''}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
     )
     .join('')
   const judges = s.judges
@@ -555,7 +555,7 @@ document.addEventListener('click', async (e) => {
   const { do: type, id } = b.dataset
   const warnings = {
     remove: 'Remove this person and their votes or entry?',
-    finish: 'Stop the timer and close submissions now?',
+    finish: 'Stop the timer and start judging?',
     reset: 'Clear this round, including write-ins and votes?',
     publish: 'Close voting and show the winners to everyone?',
   }

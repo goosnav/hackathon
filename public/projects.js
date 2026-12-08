@@ -12,6 +12,8 @@ export function projects(players) {
   return [...groups.values()].map(({ id, members }) => {
     const names = members.map((m) => m.name).join(', ')
     const team = members[0].team
-    return { id, members, name: team ? 'Team ' + team + ' · ' + names : names }
+    const late = members.some((m) => m.late)
+    const name = team ? 'Team ' + team + ' · ' + names : names
+    return { id, members, late, name: name + (late ? ' · Late' : '') }
   })
 }
