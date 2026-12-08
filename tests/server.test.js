@@ -117,7 +117,7 @@ test('reveal, pause, reload, resume and close at the exact server deadline', asy
   await join(h, 'judge', 'Late judge')
 })
 
-test('private ranked ballots, revisions, shared first place and clean replay', async (t) => {
+test('private ranked ballots, revisions, unique places and clean replay', async (t) => {
   const { create, join, act, state, advance } = harness(t)
   const h = await create()
   const a = await join(h, 'player', 'Ada'),
@@ -147,7 +147,7 @@ test('private ranked ballots, revisions, shared first place and clean replay', a
     final.results.map((x) => [x.rank, x.score]),
     [
       [1, 5],
-      [1, 5],
+      [2, 5],
       [3, 2],
     ],
   )
@@ -787,4 +787,37 @@ test('late teams form only on lock, including zero grace and delayed alarms', as
     assert.ok(locked.players.every((p) => p.team === 1))
     if (mode === 'zero') assert.equal(locked.lastReview, null)
   }
+})
+
+test('inverted ballots give three distinct places that survive reload', async (t) => {
+  const { create, join, act, state, advance, evict } = harness(t)
+  const h = await create()
+  const a = await join(h, 'player', 'A')
+  const b = await join(h, 'player', 'B')
+  const c = await join(h, 'player', 'C')
+  const j = await join(h, 'judge', 'J')
+  const k = await join(h, 'judge', 'K')
+  for (const judge of [j, k]) await act(h, 'approve', { id: judge.id })
+  await act(h, 'spin')
+  advance(5000)
+  await act(h, 'finish')
+  await act(j, 'vote', { ballot: [a.id, b.id, c.id] })
+  await act(k, 'vote', { ballot: [c.id, b.id, a.id] })
+  const { results } = await act(h, 'publish')
+  assert.deepEqual(
+    results.map((r) => r.rank),
+    [1, 2, 3],
+  )
+  assert.deepEqual(
+    results.map((r) => r.score),
+    [4, 4, 4],
+  )
+  assert.equal(results[2].id, b.id)
+  assert.deepEqual(
+    new Set(results.map((r) => r.id)),
+    new Set([a.id, b.id, c.id]),
+  )
+  evict()
+  for (const viewer of [h, a, j, k])
+    assert.deepEqual((await state(viewer)).results, results)
 })

@@ -85,7 +85,7 @@ $('help').onclick = () =>
     `
 <p><b>Host</b> · Set up a room. Share the code. Approve judges or rank entries yourself.</p>
 <p><b>Players</b> · Join on your device. Post progress and a demo.</p>
-<p><b>Judges</b> · Add missing names and rank up to three projects.</p>
+<p><b>Judges</b> · Add missing names and rank up to three projects. Ties go to more firsts, then more seconds, then a random draw.</p>
 <p>More reroll votes than keep votes gives everyone a fresh draw. Ties start the round.</p><p>Votes score 3, 2 and 1 points. Ties share a place.</p>
 <p>Keep this browser for access. Rooms expire after seven inactive days.</p>`,
   )
@@ -433,7 +433,7 @@ function render(s) {
       'winners',
       '<h1>Hackathon winners</h1><div class="podium">' +
         s.results
-          .filter((r) => r.rank <= 3 && r.score > 0)
+          .filter((r) => r.rank <= 3)
           .map((r) => {
             const project = entries.find((x) => x.id === r.id)
             if (!project) return ''

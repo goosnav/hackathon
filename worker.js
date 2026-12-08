@@ -123,6 +123,7 @@ function freshRound(room) {
   Object.assign(room, {
     phase: 'lobby',
     teamsFormed: false,
+    standings: null,
     drawId: null,
     reviewEnd: null,
     reviewPending: false,
@@ -143,13 +144,16 @@ function freshRound(room) {
     if (member.role !== 'player') member.ballot = []
   }
 }
+function shuffle(items) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1)
+    ;[items[i], items[j]] = [items[j], items[i]]
+  }
+}
 function formTeams(room) {
   if (room.teamsFormed) return
   const players = room.members.filter((m) => m.role === 'player' && !m.manual)
-  for (let i = players.length - 1; i > 0; i--) {
-    const j = randomIndex(i + 1)
-    ;[players[i], players[j]] = [players[j], players[i]]
-  }
+  shuffle(players)
   const count = Math.max(1, Math.floor(players.length / 2))
   players.forEach((player, i) => {
     player.team = 1 + (i % count)
@@ -461,6 +465,7 @@ function act(room, me, data, now) {
         'Wait for at least one vote.',
         409,
       )
+      room.standings = scores(room, true)
       room.phase = 'results'
       break
     case 'reset':
@@ -470,18 +475,26 @@ function act(room, me, data, now) {
       throw new Problem('Unknown action.', 400)
   }
 }
-function scores(room) {
-  const rows = [...projectIds(room)].map((id) => ({ id, score: 0 }))
+function scores(room, drawTies = false) {
+  const totals = new Map()
+  for (const id of projectIds(room))
+    totals.set(id, { id, score: 0, first: 0, second: 0 })
   for (const judge of voters(room)) {
     judge.ballot?.forEach((id, i) => {
-      rows.find((r) => r.id === id).score += 3 - i
+      const row = totals.get(id)
+      row.score += 3 - i
+      if (i === 0) row.first++
+      if (i === 1) row.second++
     })
   }
-  rows.sort((a, b) => b.score - a.score)
-  rows.forEach((row, i) => {
-    row.rank = rows[i - 1]?.score === row.score ? rows[i - 1].rank : i + 1
-  })
-  return rows
+  const rows = [...totals.values()]
+  // Stable sort keeps the draw order only for exact ties. Older published
+  // rooms lack saved standings and must give the same result on every read.
+  if (drawTies) shuffle(rows)
+  rows.sort(
+    (a, b) => b.score - a.score || b.first - a.first || b.second - a.second,
+  )
+  return rows.map(({ id, score }, i) => ({ id, score, rank: i + 1 }))
 }
 function versionAt(room, now) {
   return (room.revision ?? 0) + '/' + phaseAt(room, now)
@@ -558,7 +571,7 @@ function view(room, me, now) {
     players,
     judges,
     ballot: me.ballot || [],
-    results: phase === 'results' ? scores(room) : [],
+    results: phase === 'results' ? (room.standings ?? scores(room)) : [],
   }
 }
 export class Room {

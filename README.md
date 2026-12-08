@@ -16,7 +16,7 @@ Random teams form at the first spin or when the prompt locks. Players pair up, w
 
 Everyone uses the same roster. The host and approved judges can add missing names during judging. If nobody joins, add names manually or select **Finish solo**.
 
-Approved judges rank up to three entries for 3, 2 and 1 points. With no approved judges, the host ranks them. Approving a judge replaces the host ballot. Only totals appear on the podium. Ties share a place.
+Approved judges rank up to three entries for 3, 2 and 1 points. With no approved judges, the host ranks them. Approving a judge replaces the host ballot. Only totals appear on the podium. Equal points go to more first-place votes, then more second-place votes. The room draws once for exact ties and saves the order. Up to three entries place, even when a remaining entry has zero points.
 
 Check the vote count before selecting **Reveal winners**. Save a screenshot for your records. **New round** clears write-ins, submissions and votes. Connected names and settings carry over.
 
