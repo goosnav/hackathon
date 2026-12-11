@@ -1,0 +1,235 @@
+/* Keep the small radius on the window caption and its Close button. */
+button {
+  border-radius: 0;
+}
+.shell,
+dialog {
+  border-radius: 3px 3px 0 0;
+}
+button:focus-visible {
+  outline: 1px dotted currentColor;
+  outline-offset: -4px;
+}
+.px-tools button[aria-pressed='true'] {
+  box-shadow: inset 1px 1px #304975;
+}
+.px-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(49px, 1fr));
+  gap: 3px;
+  margin: 5px 0;
+}
+.px-gallery button {
+  padding: 3px;
+}
+.px-gallery .pixel-avatar {
+  margin: 0;
+}
+[data-gallery] {
+  margin-bottom: 5px;
+}
+#roundLabel {
+  display: block;
+  color: #123d85;
+  margin: 8px 0;
+}
+#bracketPanel,
+#standingsPanel,
+#feedbackPanel {
+  margin: 10px 0;
+  border: 1px solid #94a9ca;
+  background: white;
+}
+:is(#bracketPanel, #standingsPanel, #feedbackPanel) > summary {
+  cursor: pointer;
+  padding: 5px 9px;
+  font-weight: bold;
+  color: #153f88;
+  background: linear-gradient(#fff, #dbe6fa);
+}
+#bracket {
+  position: relative;
+  padding: 9px;
+  overflow: auto;
+  max-height: 52vh;
+  background: #ece9d8;
+}
+#criteria {
+  margin: 8px 0;
+  text-align: left;
+}
+#criteria summary {
+  cursor: pointer;
+  color: #153f88;
+}
+.tree {
+  display: flex;
+  gap: 22px;
+  width: max-content;
+}
+.stage-column {
+  display: flex;
+  flex-direction: column;
+  width: 192px;
+}
+.stage-column h2 {
+  position: sticky;
+  top: -9px;
+  z-index: 1;
+  background: #d9e2f3;
+  border: 1px solid #879bbc;
+  padding: 3px 7px;
+}
+.stage-column.current h2 {
+  color: white;
+  background: #1356ba;
+  border-color: #003c74;
+}
+.pair-slot {
+  flex: 1;
+  min-height: 75px;
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 6px 0;
+}
+.pair {
+  width: 100%;
+  border: 1px solid #6c809d;
+  background: white;
+  box-shadow: 1px 1px white;
+  position: relative;
+}
+.pair > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  overflow-wrap: anywhere;
+}
+.pair > div + div {
+  border-top: 1px solid #c2cadd;
+}
+.pair .advanced {
+  background: #def3ca;
+  color: #143c0c;
+  font-weight: bold;
+}
+.vacant {
+  color: #646464;
+}
+.stage-column:not(:last-child) .pair-slot:after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  width: 10px;
+  height: 50%;
+  border-right: 1px solid #536988;
+}
+.stage-column:not(:last-child) .pair-slot:nth-child(even):after {
+  top: 50%;
+  border-top: 1px solid #536988;
+}
+.stage-column:not(:last-child) .pair-slot:nth-child(odd):after {
+  bottom: 50%;
+  border-bottom: 1px solid #536988;
+}
+.stage-column:not(:first-child) .pair:before {
+  content: '';
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 12px;
+  border-top: 1px solid #536988;
+}
+#feedback,
+#standings {
+  overflow: auto;
+}
+.totals {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.totals :is(td, th) {
+  padding: 4px 8px;
+  border: 1px solid #ccd5e3;
+  overflow-wrap: anywhere;
+}
+.totals th {
+  background: #ece9d8;
+  border-color: white #aca899 #aca899 white;
+}
+.totals td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#feedback th {
+  min-width: 6em;
+}
+.scorecard fieldset,
+.match-ballot fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #98aaca;
+  padding: 4px 7px;
+}
+.scorecard legend small {
+  color: #4a5461;
+}
+.marks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+}
+.marks label,
+.match-ballot label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  min-height: 36px;
+}
+.marks label {
+  justify-content: center;
+  border: 1px solid #8095ae;
+  background: linear-gradient(white, #ece9d8);
+}
+.marks input {
+  margin: 0;
+}
+.marks label:has(:checked),
+.match-ballot label:has(:checked) {
+  background: #d6e6ff;
+  outline: 2px solid #1a58a5;
+  outline-offset: -2px;
+}
+.evidence {
+  margin: 3px 0;
+}
+.evidence button {
+  margin-left: 4px;
+}
+#personal [data-judging]:empty {
+  display: none;
+}
+.place,
+.person,
+.scorecard legend {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .shell {
+    border-radius: 0;
+  }
+  .marks label {
+    padding: 2px;
+    min-height: 42px;
+    gap: 2px;
+  }
+  .stage-column {
+    width: 175px;
+  }
+}

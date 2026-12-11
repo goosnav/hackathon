@@ -2,7 +2,15 @@ import { radio } from './music.js'
 import qr from './qr.js'
 import { defaultConfig, renderReels, configEditor } from './reels.js'
 import { joinPanel, participantPanel, avatarHTML } from './participants.js'
-import { projects } from './projects.js'
+import { formatPrompt } from './presets.js'
+import { submissionButton, presentSubmission } from './submissions.js'
+import {
+  feedbackHTML,
+  roundLabel,
+  bracketHTML,
+  standingsHTML,
+  podiumHTML,
+} from './competition-view.js'
 const $ = (id) => document.getElementById(id)
 const esc = (s) =>
   String(s).replace(
@@ -83,10 +91,10 @@ $('help').onclick = () =>
   modal(
     'Quick help',
     `
-<p><b>Host</b> · Set up a room. Share the code. Approve judges or rank entries yourself.</p>
-<p><b>Players</b> · Join on your device. Post progress and a demo.</p>
-<p><b>Judges</b> · Add missing names and rank up to three projects. Late links lose ties. Remaining ties go to more firsts, then more seconds, then a random draw.</p>
-<p>More reroll votes than keep votes gives everyone a fresh draw. Ties start the round.</p><p>Votes score 3, 2 and 1 points. Ties share a place.</p>
+<p><b>Host</b> · Choose an activity and share the room code. Advanced settings include scoring and settings files.</p>
+<p><b>Players</b> · Share progress and submit your work. Changes during judging count as late.</p>
+<p><b>Judges</b> · Rank entries, pick match winners or score the listed criteria. The host judges when there are no judges.</p>
+<p>Prompt ties keep the draw. Late entries lose scoring ties.</p>
 <p>Keep this browser for access. Rooms expire after seven inactive days.</p>`,
   )
 async function api(path, data, signal) {
@@ -194,6 +202,10 @@ async function poll() {
   )
 }
 function accept(s) {
+  if (local && local.role !== s.role) {
+    local.role = s.role
+    localStorage.setItem(key(s.code), JSON.stringify(local))
+  }
   state = s
   offset = s.now - Date.now()
   render(s)
@@ -209,7 +221,10 @@ function accept(s) {
 // clock, voting, original constraints or a later draw.
 let job = null
 function runInterpreter(s) {
-  const enabled = s.role === 'host' && s.config.interpret
+  const enabled =
+    s.role === 'host' &&
+    s.config.interpret &&
+    (!s.config.kind || s.config.kind === 'code')
   const key =
     !enabled || s.interpretation || s.originalOnly
       ? null
@@ -346,7 +361,23 @@ function render(s) {
       'Join this room'
   document.body.dataset.phase = p
   $('full').hidden = home || !host
-  $('settings').hidden = home || !host || p !== 'lobby'
+  $('settings').hidden =
+    home || !host || p !== 'lobby' || s.canConfigure === false
+  const metrics = s.config.metrics || []
+  $('criteria').hidden = home || !metrics.length || p === 'results'
+  set(
+    'criteriaList',
+    metrics
+      .map(
+        (m) =>
+          '<li>' +
+          esc(m.name) +
+          ' · ' +
+          (m.weight ? '×' + m.weight : 'Feedback only') +
+          '</li>',
+      )
+      .join(''),
+  )
   const rules = s.config.rules || []
   const visible = !host || s.config.showRules !== false
   $('rules').hidden = home || !rules.length || p === 'results'
@@ -389,6 +420,7 @@ function render(s) {
           s.picks.map((x) => '“' + x + '”').join(' + ') +
           '.'
   }
+  if (prompt) prompt = formatPrompt(s.config, s.picks) || prompt
   const suggested = p !== 'spinning' && s.interpretation
   $('prompt').textContent = suggested || prompt
   if (suggested) {
@@ -403,6 +435,10 @@ function render(s) {
   }
   const votes = s.voteCount ?? s.judges.filter((j) => j.voted).length
   renderVote(s)
+  const restart =
+    s.config.format === 'bracket' || s.config.rounds > 1
+      ? 'Start over'
+      : 'New round'
   let controls = ''
   if (host)
     controls = home
@@ -416,37 +452,68 @@ function render(s) {
             button('resume', 'Resume', 'primary') +
             button('finish', 'End early'),
           judging:
-            (votes
-              ? button('publish', 'Reveal winners', 'primary')
-              : !s.players.length && !s.judges.some((j) => j.approved)
-                ? button('publish', 'Finish solo')
-                : 'Waiting for votes') + button('reset', 'New round'),
-          results: button('reset', 'New round', 'primary'),
+            ((s.canPublish ??
+            (votes || (!s.players.length && !s.judges.some((j) => j.approved))))
+              ? button(
+                  'publish',
+                  !s.players.length
+                    ? 'Finish solo'
+                    : s.config.format === 'bracket'
+                      ? 'Reveal results'
+                      : 'Reveal winners',
+                  'primary',
+                )
+              : s.missingIds?.length
+                ? 'Awaiting scores · ' + s.missingIds.length + ' entries'
+                : 'Waiting for votes') + button('reset', restart),
+          results: s.hasNext
+            ? button(
+                'advance',
+                s.config.format === 'bracket' ? 'Next game' : 'Next round',
+                'primary',
+              )
+            : button('reset', restart, 'primary'),
         }[p] || ''
+  if (
+    p === 'judging' &&
+    s.expected &&
+    (s.config.mixed ||
+      s.config.metrics?.length ||
+      s.config.format === 'bracket')
+  )
+    controls =
+      '<span>' +
+      s.complete +
+      ' of ' +
+      s.expected +
+      ' ballots complete</span> ' +
+      controls
   set('controls', controls)
-  $('winners').hidden = p !== 'results'
-  if (p === 'results' && !s.results.length)
-    set('winners', '<h1>Round complete</h1>')
-  else if (p === 'results') {
-    const entries = projects(s.players)
-    set(
-      'winners',
-      '<h1>Hackathon winners</h1><div class="podium">' +
-        s.results
-          .filter((r) => r.rank <= 3)
-          .map((r) => {
-            const project = entries.find((x) => x.id === r.id)
-            if (!project) return ''
-            const pictures = project.members
-              .filter((m) => !m.manual)
-              .map(avatarHTML)
-              .join('')
-            return `<div class="place r${r.rank}"><b>${['', '1st', '2nd', '3rd'][r.rank]}</b>${pictures}${esc(project.name)}<br><small>${r.score} pt${r.score === 1 ? '' : 's'}</small></div>`
-          })
-          .join('') +
-        '</div>',
-    )
+  const label = roundLabel(s)
+  $('roundLabel').hidden = !label
+  $('roundLabel').textContent = label
+  const podium = p === 'results' ? podiumHTML(s, esc, avatarHTML) : ''
+  $('winners').hidden = !podium
+  set('winners', podium)
+  const bracket = bracketHTML(s, esc)
+  const standings = standingsHTML(s, esc)
+  $('bracketPanel').hidden = !bracket
+  $('standingsPanel').hidden = !standings
+  const stageKey = [s.stage, s.round, p === 'results'].join('/')
+  if (bracket && $('bracket').dataset.stage !== stageKey) {
+    $('bracketPanel').open = true
+    $('bracket').dataset.stage = stageKey
+    requestAnimationFrame(() => {
+      const current = $('bracket').querySelector('.current')
+      if (current) $('bracket').scrollLeft = current.offsetLeft
+    })
   }
+  if (!bracket) delete $('bracket').dataset.stage
+  set('bracket', bracket ? '<div class="tree">' + bracket + '</div>' : '')
+  set('standings', standings)
+  const feedback = feedbackHTML(s, esc)
+  $('feedbackPanel').hidden = !feedback
+  set('feedback', feedback)
   if (home) return
   $('status').textContent =
     'Room ' +
@@ -455,12 +522,17 @@ function render(s) {
     s.players.length +
     ' playing  ·  ' +
     s.judges.filter((j) => j.approved).length +
-    ' judging'
+    (s.config.mixed ? ' dedicated judges · Players also judge' : ' judging')
   if (!host) $('invite').parentElement.hidden = true
   $('personal').hidden = host && p !== 'judging'
   if (!$('personal').hidden) participantPanel($('personal'), s, action)
   const remove = (x) =>
-    host && !tv && p !== 'results' ? button('remove', 'Remove', '', x.id) : ''
+    host &&
+    !tv &&
+    p !== 'results' &&
+    (s.canRemovePlayers !== false || s.judges.includes(x))
+      ? button('remove', 'Remove', '', x.id)
+      : ''
   const roster = [...s.players].sort(
     (a, b) => (a.team ?? Infinity) - (b.team ?? Infinity),
   )
@@ -471,13 +543,13 @@ function render(s) {
     .map((x) =>
       x.manual
         ? `<div class="person"><b>${esc(x.name)}</b>${remove(x)}</div>`
-        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${x.team ? 'Team ' + x.team + ' · ' : ''}${esc(x.name)}${x.late ? ' · Late' : ''}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${esc(x.note)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open demo ↗</a>` : ''}</span></div>${remove(x)}</div>`,
+        : `<div class="person">${avatarHTML(x)}<div><div class="between"><b>${x.team ? 'Team ' + x.team + ' · ' : ''}${esc(x.name)}${x.late ? ' · Late' : ''}</b><span>${x.progress}%</span></div><div class="meter" role="meter" aria-label="${esc(x.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.progress}"><i style="width:${x.progress}%"></i></div><span class="update">${submissionButton(x)} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open ${s.config.kind && s.config.kind !== 'code' ? 'link' : 'demo'} ↗</a>` : ''} ${esc(x.note)}</span></div>${remove(x)}</div>`,
     )
     .join('')
   const judges = s.judges
     .map(
       (x) =>
-        `<div class="person">${avatarHTML(x)}<div><b>${esc(x.name)}</b> · ${x.voted ? 'Voted' : x.approved ? 'Approved' : 'Pending'}</div>${host && !x.approved && p !== 'results' ? button('approve', 'Approve', 'primary', x.id) : ''}${remove(x)}</div>`,
+        `<div class="person">${avatarHTML(x)}<div><b>${esc(x.name)}</b> · ${x.voted ? (s.config.metrics?.length ? 'Scoring' : 'Voted') : x.approved ? 'Approved' : 'Pending'}</div>${host && !x.approved && p !== 'results' ? button('approve', 'Approve', 'primary', x.id) : ''}${remove(x)}</div>`,
     )
     .join('')
   $('board').hidden = false
@@ -487,7 +559,9 @@ function render(s) {
     : '<h2>Judges (' +
       s.judges.length +
       ')' +
-      (['judging', 'results'].includes(p)
+      (!s.config.mixed &&
+      !s.config.metrics?.length &&
+      ['judging', 'results'].includes(p)
         ? ' · ' + votes + (votes === 1 ? ' final ballot' : ' final ballots')
         : '') +
       '</h2>' +
@@ -541,7 +615,9 @@ function setup() {
       if (creating) enter(await api('create', { config: next }))
       else await action('configure', { config: next })
       config = next
-      localStorage.setItem('hackathon.config', JSON.stringify(next))
+      try {
+        localStorage.setItem('hackathon.config', JSON.stringify(next))
+      } catch {}
       $('dialog').close()
     },
     () => $('dialog').close(),
@@ -556,15 +632,31 @@ document.addEventListener('click', async (e) => {
   const warnings = {
     remove: 'Remove this person and their votes or entry?',
     finish: 'Stop the timer and start judging?',
-    reset: 'Clear this round, including write-ins and votes?',
+    advance:
+      'Continue? Standings stay. This clears the current submissions and scorecards.',
+    reset: 'Start over and clear all rounds, submissions and votes?',
     publish: 'Close voting and show the winners to everyone?',
   }
+  if (type === 'play')
+    warnings.play = 'Join as a player and judge other entries?'
+  if (type === 'publish' && state.complete < state.expected)
+    warnings.publish =
+      state.complete +
+      ' of ' +
+      state.expected +
+      ' ballots complete. Close voting and count all saved votes?'
   if (type === 'publish' && !state.players.length)
     warnings.publish = 'Finish without rankings?'
   if (warnings[type] && !confirm(warnings[type])) return
   b.disabled = true
   try {
-    if (type === 'create') setup()
+    if (type === 'present') {
+      const player = state.players.find((p) => p.id === id)
+      if (!player) throw Error('Entry unavailable.')
+      modal(player.name)
+      await presentSubmission($('body'), state, player)
+    } else if (type === 'advance') await action('next')
+    else if (type === 'create') setup()
     else if (type === 'decide')
       await action(type, { drawId: state.drawId, choice: b.dataset.choice })
     else if (type === 'proceed' || type === 'reroll')

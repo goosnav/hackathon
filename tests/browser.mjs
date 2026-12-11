@@ -64,7 +64,7 @@ try {
     await page.check('input[value=' + role + ']')
     let portrait
     if (paint) {
-      await page.tap('summary')
+      await page.tap('.px-editor > summary')
       const preview = page.locator('summary .pixel-avatar')
       const initial = await preview.getAttribute('src')
       const canvas = page.locator('canvas')

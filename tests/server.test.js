@@ -25,10 +25,23 @@ function harness(t) {
           ready = fn()
         },
         storage: {
-          get: () => structuredClone(disk.get(code)),
-          put: (_, value) => disk.set(code, structuredClone(value)),
+          get: (key) =>
+            structuredClone(disk.get(key === 'room' ? code : code + '/' + key)),
+          put: (key, value) => {
+            const entries = typeof key === 'string' ? { [key]: value } : key
+            for (const [name, item] of Object.entries(entries))
+              disk.set(
+                name === 'room' ? code : code + '/' + name,
+                structuredClone(item),
+              )
+          },
+          delete: (keys) =>
+            keys.forEach((key) => disk.delete(code + '/' + key)),
           setAlarm: (time) => alarms.set(code, time),
-          deleteAll: () => disk.delete(code),
+          deleteAll: () => {
+            for (const key of disk.keys())
+              if (key === code || key.startsWith(code + '/')) disk.delete(key)
+          },
         },
       })
       const stub = {
@@ -858,4 +871,267 @@ test('late links lose ties, preserve progress and close at publication', async (
   )
   await act(a, 'update', { url: 'https://example.org/change' }, 409)
   assert.ok((await act(h, 'reset')).players.every((p) => !p.late))
+})
+
+test('uploads stay outside polls, require membership, and expire with the round', async (t) => {
+  const { create, join, act, state, post, advance, evict, disk } = harness(t)
+  const host = await create()
+  const player = await join(host, 'player', 'Writer')
+  const judge = await join(host, 'judge', 'Reader')
+  await act(host, 'spin')
+  advance(5000)
+  const file = {
+    type: 'text',
+    content: 'Opening line\n<script>plain text</script>',
+  }
+  const update = (file, status = 200) =>
+    act(player, 'update', { progress: 40, file }, status)
+  await update({ type: 'photo', content: btoa('<svg/>') }, 400)
+  await update({ type: 'text', content: 'x'.repeat(60001) }, 400)
+  const saved = await update(file)
+  const revision = saved.players[0].attachment.id
+  assert.ok(!JSON.stringify(saved).includes('Opening line'))
+  const load = (token, status = 200) =>
+    post(host.code + '/attachment', { token, id: player.id, revision }, status)
+  evict()
+  await load('invalid', 401)
+  await load(judge.token, 403)
+  await act(host, 'approve', { id: judge.id })
+  assert.deepEqual(await load(judge.token), file)
+  advance(60000)
+  assert.equal((await update(file)).players[0].late, false)
+  const replacement = await update({ type: 'text', content: 'Final act' })
+  assert.equal(replacement.players[0].late, true)
+  await load(host.token, 404)
+  assert.equal(disk.size, 2)
+  await act(judge, 'vote', { ballot: [player.id] })
+  await act(host, 'publish')
+  await update(file, 409)
+  await act(host, 'reset')
+  assert.equal((await state(player)).players[0].attachment, null)
+  assert.equal(disk.size, 1)
+})
+
+test('weighted mixed rounds merge scorecards privately and block self votes', async (t) => {
+  const { post, join, act, state, advance, evict } = harness(t)
+  const metrics = [
+    { name: 'Story', weight: 3 },
+    { name: 'Delivery', weight: 1 },
+    { name: 'Costume', weight: 0 },
+  ]
+  const h = await post('create', {
+    config: { ...config, kind: 'script', metrics, rounds: 2, mixed: true },
+  })
+  const a = await join(h, 'player', 'A')
+  const j = await join(h, 'judge', 'J')
+  await act(j, 'play', {}, 403)
+  await act(h, 'approve', { id: j.id })
+  const b = await act(j, 'play')
+  assert.equal(b.role, 'player')
+  const spin = await act(h, 'spin')
+  advance(65000)
+  assert.deepEqual((await state(a)).eligibleIds, [b.id])
+  await act(a, 'vote', { ratings: { [a.id]: [5, 5, 5] } }, 400)
+  await act(a, 'vote', { ratings: { [b.id]: [6, 1, 1] } }, 400)
+  await act(a, 'vote', { ratings: { [b.id]: [5, 1, 0] } })
+  assert.deepEqual((await state(h)).ratings, {})
+  assert.deepEqual((await state(h)).missingIds, [a.id])
+  await act(h, 'publish', {}, 409)
+  await act(b, 'vote', { ratings: { [a.id]: [1, 5, 5] } })
+  const first = await act(h, 'publish')
+  assert.deepEqual(
+    first.results.map((r) => r.score),
+    [4, 2],
+  )
+  assert.deepEqual(first.feedback, [
+    { id: b.id, averages: [5, 1, null] },
+    { id: a.id, averages: [1, 5, 5] },
+  ])
+  assert.equal(first.hasNext, true)
+  const next = await act(h, 'next', { drawId: spin.drawId })
+  assert.equal(next.round, 2)
+  assert.deepEqual(next.ratings, {})
+  assert.deepEqual(next.feedback, [])
+  assert.equal(next.canConfigure, false)
+  await act(h, 'configure', { config }, 409)
+  await act(h, 'spin')
+  advance(65000)
+  await act(
+    a,
+    'vote',
+    { drawId: spin.drawId, ratings: { [b.id]: [5, 5, 5] } },
+    409,
+  )
+  await act(h, 'vote', { ratings: { [a.id]: [5, 5, null], [b.id]: [1, 1, 1] } })
+  await act(a, 'vote', { ratings: { [b.id]: [3, 3, 5] } })
+  const final = await act(h, 'publish')
+  assert.equal(final.hasNext, false)
+  assert.deepEqual(
+    final.standings.map((r) => [r.id, r.score]),
+    [
+      [a.id, 7],
+      [b.id, 6],
+    ],
+  )
+  evict()
+  assert.deepEqual((await state(b)).standings, final.standings)
+  assert.deepEqual((await act(h, 'reset')).standings, [])
+})
+
+test('bracket byes, two games per match, independent judges and persisted champion', async (t) => {
+  const { post, join, act, state, advance, evict } = harness(t)
+  const h = await post('create', {
+    config: { ...config, format: 'bracket', games: 2, mixed: true },
+  })
+  const seats = []
+  await act(h, 'spin', {}, 409)
+  for (let i = 0; i < 5; i++) seats.push(await join(h, 'player', 'P' + i))
+  let final
+  for (let stage = 1; stage <= 3; stage++)
+    for (let game = 1; game <= 2; game++) {
+      const s = await act(h, 'spin')
+      assert.equal(s.stage, stage)
+      assert.equal(s.round, game)
+      assert.deepEqual(
+        s.bracket.map((x) => x.length),
+        [4, 2, 1],
+      )
+      const pairs = s.bracket[stage - 1].filter((m) => m.a && m.b)
+      assert.equal(pairs.length, [1, 2, 1][stage - 1])
+      await join(h, 'player', 'Late', 409)
+      await act(h, 'remove', { id: seats[0].id }, 409)
+      advance(5000)
+      const resting = seats.find((p) => !s.activeIds.includes(p.id))
+      assert.equal((await state(resting)).canSubmit, false)
+      await act(resting, 'update', { progress: 10 }, 403)
+      await act(h, 'finish')
+      await act(h, 'writeIn', { name: 'Extra' }, 409)
+      const competitor = seats.find((p) => p.id === pairs[0].a)
+      const eligible = (await state(competitor)).eligibleIds
+      assert.ok(!eligible.includes(pairs[0].b))
+      await act(competitor, 'vote', { ballot: [pairs[0].b] }, 400)
+      await act(h, 'vote', { ballot: pairs.map((m) => m.a) })
+      final = await act(h, 'publish')
+      for (const match of final.bracket[stage - 1].filter((m) => m.b)) {
+        assert.equal(match.scoreA, game)
+        assert.equal(match.winner, game === 2 ? match.a : null)
+      }
+      evict()
+      assert.deepEqual((await state(seats[0])).bracket, final.bracket)
+      if (final.hasNext) await act(h, 'next')
+    }
+  const last = final.bracket.at(-1)[0]
+  assert.deepEqual(
+    final.standings.slice(0, 2).map((r) => r.id),
+    [last.a, last.b],
+  )
+  assert.equal(final.hasNext, false)
+  await act(h, 'next', {}, 409)
+})
+
+test('shuffled partners carry individual points, fixed teams stay together', async (t) => {
+  const { post, join, act, advance, state } = harness(t)
+  for (const shuffleTeams of [true, false]) {
+    const h = await post('create', {
+      config: {
+        ...config,
+        teams: 'after',
+        rounds: 2,
+        mixed: true,
+        shuffleTeams,
+      },
+    })
+    const seats = []
+    for (let i = 0; i < 4; i++) seats.push(await join(h, 'player', 'P' + i))
+    await act(h, 'spin')
+    advance(65000)
+    const first = await state(seats[0])
+    const own = 'team-' + first.players[0].team
+    assert.ok(!first.eligibleIds.includes(own))
+    await act(seats[0], 'vote', { ballot: [own] }, 400)
+    await act(h, 'vote', { ballot: [own] })
+    const result = await act(h, 'publish')
+    assert.equal(result.standings.length, shuffleTeams ? 4 : 2)
+    assert.equal(
+      result.standings.filter((r) => r.score === 3).length,
+      shuffleTeams ? 2 : 1,
+    )
+    await act(h, 'next')
+    await act(h, 'spin')
+    advance(5000)
+    const partner = (s) =>
+      s.players.find((p, i) => i && p.team === s.players[0].team).id
+    assert.equal(partner(first) === partner(await state(h)), !shuffleTeams)
+  }
+})
+
+test('regular write-ins carry across rounds and mixed players cannot add aliases', async (t) => {
+  const { post, join, act, state, advance } = harness(t)
+  const h = await post('create', {
+    config: { ...config, rounds: 2, mixed: true },
+  })
+  const a = await join(h, 'player', 'A')
+  await act(h, 'spin')
+  advance(65000)
+  await act(a, 'writeIn', { name: 'Alias' }, 403)
+  const added = await act(h, 'writeIn', { name: 'Guest' })
+  const guest = added.players.find((p) => p.manual)
+  await act(a, 'vote', { ballot: [guest.id] })
+  await act(h, 'publish')
+  await act(h, 'next')
+  assert.equal((await state(a)).players.find((p) => p.manual).id, guest.id)
+  await act(h, 'spin')
+  advance(65000)
+  await act(h, 'vote', { ballot: [guest.id] })
+  const final = await act(h, 'publish')
+  assert.equal(final.standings[0].score, 6)
+  assert.equal((await act(h, 'reset')).players.length, 1)
+})
+
+test('bracket metrics respect a late tie and exclude both teams in a player’s own match', async (t) => {
+  const { post, join, act, state, advance } = harness(t)
+  const h = await post('create', {
+    config: {
+      ...config,
+      format: 'bracket',
+      teams: 'after',
+      mixed: true,
+      metrics: [{ name: 'Art', weight: 1 }],
+    },
+  })
+  const a = await join(h, 'player', 'A')
+  for (const name of ['B', 'C', 'D']) await join(h, 'player', name)
+  const spin = await act(h, 'spin')
+  assert.deepEqual(spin.bracket, [])
+  advance(65000)
+  const locked = await state(a)
+  assert.equal(locked.canJudge, false)
+  assert.deepEqual(locked.eligibleIds, [])
+  await act(a, 'vote', { ratings: { 'team-1': [5] } }, 400)
+  await act(a, 'update', { url: 'https://example.org/late' })
+  await act(h, 'vote', { ratings: { 'team-1': [4], 'team-2': [4] } })
+  const final = await act(h, 'publish')
+  const winner = locked.players[0].team === 1 ? 'team-2' : 'team-1'
+  assert.equal(final.bracket[0][0].winner, winner)
+  assert.equal(final.standings[0].id, winner)
+  assert.equal(final.results[0].id, winner)
+})
+
+test('reject malformed competition settings before creating a room', async (t) => {
+  const { post } = harness(t)
+  for (const bad of [
+    { kind: 'unexpected' },
+    { rounds: 0 },
+    { games: 11 },
+    { mixed: 1 },
+    { metrics: [{ name: 'Art', weight: 0 }] },
+    {
+      metrics: [
+        { name: 'Art', weight: 1 },
+        { name: ' art ', weight: 1 },
+      ],
+    },
+    { metrics: [{ name: 'Art', weight: -1 }] },
+  ])
+    await post('create', { config: { ...config, ...bad } }, 400)
 })

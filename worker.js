@@ -1,21 +1,29 @@
-import { projectId, projects } from './public/projects.js'
+import { Problem, check, field, config } from './public/config.js'
+import {
+  randomIndex,
+  shuffle,
+  voters,
+  hasVote,
+  firstGame,
+  frozen,
+  canSubmit,
+  seed,
+  vote,
+  advance,
+  publish,
+  competitionView,
+  legacyScores,
+} from './competition.js'
+import { projectId } from './public/projects.js'
 import { validatePitch } from './public/pitch.js'
 import { randomWord } from './dictionary.js'
+import { attachmentKey, prepareAttachment } from './attachments.js'
 
 // Each room owns its clock and membership. Only this Worker can call the
 // object's internal create endpoint. The public route always assigns the code.
 const WEEK = 7 * 86400000
 const MAX_BODY = 160000
 const blank = '0'.repeat(256)
-class Problem extends Error {
-  constructor(message, status = 400) {
-    super(message)
-    this.status = status
-  }
-}
-function check(ok, message, status = 400) {
-  if (!ok) throw new Problem(message, status)
-}
 function json(data, status = 200) {
   return Response.json(data, {
     status,
@@ -26,75 +34,6 @@ function failure(error) {
   if (error instanceof Problem)
     return json({ error: error.message }, error.status)
   return json({ error: 'Room unavailable. Please try again.' }, 503)
-}
-function randomIndex(size) {
-  const limit = 2 ** 32 - (2 ** 32 % size)
-  let n
-  do {
-    n = crypto.getRandomValues(new Uint32Array(1))[0]
-  } while (n >= limit)
-  return n % size
-}
-function field(value, label, max, required = true) {
-  check(typeof value === 'string', 'Enter ' + label + '.')
-  value = value.trim()
-  check(!required || value, 'Enter ' + label + '.')
-  check(
-    value.length <= max,
-    label + ' must be ' + max + ' characters or fewer.',
-  )
-  return value
-}
-function config(input) {
-  check(
-    Number.isFinite(input?.minutes) &&
-      input.minutes >= 0.05 &&
-      input.minutes <= 1440,
-    'Choose a duration from 0.05 to 1440 minutes.',
-  )
-  check(
-    Array.isArray(input.wheels) && input.wheels.length === 3,
-    'Set up three constraints.',
-  )
-  const {
-    teams = 'solo',
-    rules = [],
-    showRules = true,
-    graceSeconds = 0,
-    interpret = false,
-  } = input
-  check(['solo', 'before', 'after'].includes(teams), 'Choose a team setting.')
-  check(
-    Number.isInteger(graceSeconds) && graceSeconds >= 0 && graceSeconds <= 120,
-    'Choose a review time from 0 to 120 whole seconds.',
-  )
-  check(
-    typeof interpret === 'boolean',
-    'Choose whether to interpret the prompt.',
-  )
-  check(Array.isArray(rules) && rules.length <= 16, 'Enter up to 16 rules.')
-  check(typeof showRules === 'boolean', 'Choose whether to show the rules.')
-  return {
-    minutes: input.minutes,
-    teams,
-    graceSeconds,
-    interpret,
-    rules: rules.map((rule) => field(rule, 'Rule', 120)),
-    showRules,
-    wheels: input.wheels.map((w) => {
-      const label = field(w?.label, 'Constraint name', 32)
-      if (w.source === 'dictionary')
-        return { label, source: 'dictionary', items: [] }
-      check(
-        Array.isArray(w.items) && w.items.length >= 1 && w.items.length <= 100,
-        'Give each constraint 1 to 100 entries.',
-      )
-      return {
-        label,
-        items: w.items.map((item) => field(item, 'Constraint entry', 100)),
-      }
-    }),
-  }
 }
 function avatar(value) {
   check(
@@ -119,11 +58,17 @@ function link(value) {
   )
   return url.href
 }
-function freshRound(room) {
+function freshRound(room, continuing = false) {
+  const keepTeams = continuing && !room.config.shuffleTeams && room.teamsFormed
+  if (!continuing) {
+    Object.assign(room, { round: 1, stage: 1, bracket: [], overall: [] })
+    room.members = room.members.filter((m) => !m.manual)
+  }
   Object.assign(room, {
     phase: 'lobby',
-    teamsFormed: false,
+    teamsFormed: keepTeams,
     standings: null,
+    feedback: [],
     drawId: null,
     reviewEnd: null,
     reviewPending: false,
@@ -135,19 +80,22 @@ function freshRound(room) {
     remaining: null,
     picks: [],
   })
-  room.members = room.members.filter((m) => !m.manual)
   for (const member of room.members) {
-    delete member.team
+    if (continuing && room.config.shuffleTeams)
+      member.previousTeam = member.team
+    else delete member.previousTeam
+    if (!keepTeams) delete member.team
     member.choice = null
     if (member.role === 'player')
-      Object.assign(member, { progress: 0, note: '', url: '', late: false })
-    if (member.role !== 'player') member.ballot = []
-  }
-}
-function shuffle(items) {
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = randomIndex(i + 1)
-    ;[items[i], items[j]] = [items[j], items[i]]
+      Object.assign(member, {
+        progress: 0,
+        note: '',
+        url: '',
+        late: false,
+        attachment: null,
+      })
+    member.ballot = []
+    member.ratings = {}
   }
 }
 function formTeams(room) {
@@ -155,10 +103,21 @@ function formTeams(room) {
   const players = room.members.filter((m) => m.role === 'player' && !m.manual)
   shuffle(players)
   const count = Math.max(1, Math.floor(players.length / 2))
+  // A shuffle should change the partners even if the draw repeats the last groups.
+  if (
+    count > 1 &&
+    players[0].previousTeam &&
+    players.every((p, i) => p.previousTeam === players[i % count].previousTeam)
+  ) {
+    ;[players[0], players[1]] = [players[1], players[0]]
+  }
   players.forEach((player, i) => {
+    delete player.previousTeam
     player.team = 1 + (i % count)
   })
+  room.nextTeam = count + 1
   room.teamsFormed = true
+  seed(room)
 }
 function placeLatePlayer(room, player) {
   const sizes = new Map()
@@ -169,10 +128,12 @@ function placeLatePlayer(room, player) {
   const available = [...sizes.keys()].filter(
     (team) => sizes.get(team) === smallest,
   )
-  player.team =
-    smallest < 3
-      ? available[randomIndex(available.length)]
-      : Math.max(0, ...sizes.keys()) + 1
+  if (smallest < 3) player.team = available[randomIndex(available.length)]
+  else {
+    // Retired team numbers may still own points from earlier rounds.
+    room.nextTeam ??= Math.max(0, ...sizes.keys()) + 1
+    player.team = room.nextTeam++
+  }
 }
 function projectIds(room) {
   return new Set(room.members.filter((m) => m.role === 'player').map(projectId))
@@ -237,10 +198,6 @@ function closeReview(room, override) {
   room.reviewPending = false
   return outcome
 }
-function voters(room) {
-  const judges = room.members.filter((m) => m.role === 'judge' && m.approved)
-  return judges.length ? judges : room.members.filter((m) => m.role === 'host')
-}
 function drawId(room) {
   return room.drawId ?? (room.start == null ? null : 'legacy-' + room.start)
 }
@@ -287,6 +244,11 @@ function join(room, data, now) {
     'Entry has closed for this round.',
     409,
   )
+  check(
+    role !== 'player' || !frozen(room),
+    'The bracket has already started.',
+    409,
+  )
   const me = addMember(room, role, data)
   if (role === 'player' && room.teamsFormed) placeLatePlayer(room, me)
   return me
@@ -328,7 +290,27 @@ function act(room, me, data, now) {
       check(['keep', 'reroll'].includes(data.choice), 'Choose keep or reroll.')
       me.choice = data.choice
       return
+    case 'play':
+      during('lobby')
+      requireRole('judge')
+      check(
+        room.config.mixed && firstGame(room),
+        'Player judging is unavailable.',
+        409,
+      )
+      Object.assign(me, {
+        role: 'player',
+        ballot: [],
+        ratings: {},
+        progress: 0,
+        note: '',
+        url: '',
+        late: false,
+        attachment: null,
+      })
+      return
     case 'writeIn': {
+      check(room.config.format !== 'bracket', 'The bracket is fixed.', 409)
       during('judging')
       check(
         me.role === 'host' || (me.role === 'judge' && me.approved),
@@ -345,11 +327,27 @@ function act(room, me, data, now) {
       return
     case 'update':
       requireRole('player')
+      check(
+        canSubmit(room, me),
+        'Your project is not competing this game.',
+        403,
+      )
       during('running', 'judging')
+      if (data.file !== undefined) {
+        check(
+          phase !== 'judging' || data.file,
+          'You can only replace a late submission.',
+          409,
+        )
+        if (phase === 'judging' && me.attachment?.id !== data.file.id)
+          me.late = true
+        me.attachment = data.file
+      }
       if (phase === 'judging') {
+        if (data.file && !data.url) return
         check(
           typeof data.url === 'string' && data.url.trim(),
-          'Only demo links are open.',
+          'Submit a link, photo or text.',
           409,
         )
         const url = link(field(data.url, 'Project link', 2048))
@@ -372,17 +370,7 @@ function act(room, me, data, now) {
     case 'vote': {
       check(voters(room).includes(me), 'Permission denied.', 403)
       during('judging')
-      const projects = projectIds(room)
-      const b = data.ballot
-      check(
-        Array.isArray(b) &&
-          b.length >= 1 &&
-          b.length <= 3 &&
-          new Set(b).size === b.length &&
-          b.every((id) => projects.has(id)),
-        'Rank one to three different projects.',
-      )
-      me.ballot = b
+      vote(room, me, data)
       return
     }
   }
@@ -397,10 +385,23 @@ function act(room, me, data, now) {
       break
     case 'configure':
       during('lobby')
+      check(firstGame(room), 'Settings are locked for this competition.', 409)
       room.config = config(data.config)
       break
     case 'spin':
       during('lobby')
+      if (room.config.format === 'bracket' && firstGame(room)) {
+        const solo = room.config.teams === 'solo'
+        check(
+          room.members.filter((m) => m.role === 'player').length >=
+            (solo ? 2 : 4),
+          solo
+            ? 'Join at least two players.'
+            : 'Join at least four players for two teams.',
+          409,
+        )
+        if (solo) seed(room)
+      }
       if (room.config.teams === 'before') formTeams(room)
       draw(room, now)
       break
@@ -463,10 +464,19 @@ function act(room, me, data, now) {
         check(target.role === 'judge', 'Select a judge.')
         target.approved = true
         me.ballot = []
+        me.ratings = {}
       } else {
+        check(
+          target.role !== 'player' || !frozen(room),
+          'The bracket roster is locked.',
+          409,
+        )
         room.members = room.members.filter((m) => m !== target)
         const remaining = projectIds(room)
-        for (const judge of room.members.filter((m) => m.ballot)) {
+        for (const judge of room.members) {
+          for (const id of Object.keys(judge.ratings ?? {}))
+            if (!remaining.has(id)) delete judge.ratings[id]
+          if (!judge.ballot) continue
           judge.ballot = judge.ballot.filter((id) => remaining.has(id))
         }
       }
@@ -474,14 +484,12 @@ function act(room, me, data, now) {
     }
     case 'publish':
       during('judging')
-      check(
-        !room.members.some((m) => m.role === 'player') ||
-          voters(room).some((m) => m.ballot?.length),
-        'Wait for at least one vote.',
-        409,
-      )
-      room.standings = scores(room, true)
-      room.phase = 'results'
+      publish(room)
+      break
+    case 'next':
+      during('results')
+      advance(room)
+      freshRound(room, true)
       break
     case 'reset':
       freshRound(room)
@@ -489,32 +497,6 @@ function act(room, me, data, now) {
     default:
       throw new Problem('Unknown action.', 400)
   }
-}
-function scores(room, drawTies = false) {
-  const totals = new Map()
-  const players = room.members.filter((m) => m.role === 'player')
-  for (const { id, late } of projects(players))
-    totals.set(id, { id, late, score: 0, first: 0, second: 0 })
-  for (const judge of voters(room)) {
-    judge.ballot?.forEach((id, i) => {
-      const row = totals.get(id)
-      row.score += 3 - i
-      if (i === 0) row.first++
-      if (i === 1) row.second++
-    })
-  }
-  const rows = [...totals.values()]
-  // Stable sort keeps the draw order only for exact ties. Older published
-  // rooms lack saved standings and must give the same result on every read.
-  if (drawTies) shuffle(rows)
-  rows.sort(
-    (a, b) =>
-      b.score - a.score ||
-      Number(a.late) - Number(b.late) ||
-      b.first - a.first ||
-      b.second - a.second,
-  )
-  return rows.map(({ id, score }, i) => ({ id, score, rank: i + 1 }))
 }
 function versionAt(room, now) {
   return (room.revision ?? 0) + '/' + phaseAt(room, now)
@@ -545,6 +527,7 @@ function view(room, me, now) {
         id,
         name,
         avatar,
+        attachment,
         progress,
         note,
         url,
@@ -558,6 +541,7 @@ function view(room, me, now) {
         id,
         name,
         avatar,
+        attachment,
         progress,
         note,
         url,
@@ -565,16 +549,23 @@ function view(room, me, now) {
     )
   const judges = room.members
     .filter((m) => m.role === 'judge')
-    .map(({ id, name, avatar, approved, ballot }) => ({
-      id,
-      name,
-      avatar,
-      approved,
-      voted: ballot.length > 0,
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      avatar: m.avatar,
+      approved: m.approved,
+      voted: hasVote(m),
     }))
   return {
     code,
     config: {
+      kind: 'code',
+      format: 'regular',
+      rounds: 1,
+      games: 1,
+      mixed: false,
+      shuffleTeams: false,
+      metrics: [],
       teams: 'solo',
       rules: [],
       showRules: true,
@@ -588,8 +579,7 @@ function view(room, me, now) {
     lastReview: room.lastReview ?? null,
     interpretation: room.interpretation ?? '',
     originalOnly: !!room.originalOnly,
-    canJudge: voters(room).includes(me),
-    voteCount: voters(room).filter((m) => m.ballot?.length).length,
+    ...competitionView(room, me, phase),
     picks,
     start,
     end,
@@ -604,7 +594,7 @@ function view(room, me, now) {
     players,
     judges,
     ballot: me.ballot || [],
-    results: phase === 'results' ? (room.standings ?? scores(room)) : [],
+    results: phase === 'results' ? (room.standings ?? legacyScores(room)) : [],
   }
 }
 export class Room {
@@ -645,15 +635,32 @@ export class Room {
       signal.removeEventListener('abort', done)
     }
   }
-  async commit(room) {
+  async commit(room, upload) {
     // Publish the new revision and enqueue storage before yielding. This keeps
     // concurrent requests on the same draw even if they wake simultaneously.
     room.revision = (room.revision ?? 0) + 1
+    const previous = this.room
+    const retained = new Set(
+      room.members.filter((m) => m.attachment).map(attachmentKey),
+    )
+    const removed = (previous?.members || [])
+      .filter((m) => m.attachment)
+      .map(attachmentKey)
+      .filter((k) => !retained.has(k))
     this.room = room
-    await Promise.all([
-      this.ctx.storage.put('room', room),
-      this.ctx.storage.setAlarm(nextAlarm(room)),
-    ])
+    try {
+      // Durable Object writes issued together share one transaction.
+      await Promise.all([
+        upload
+          ? this.ctx.storage.put({ room, [upload.key]: upload.content })
+          : this.ctx.storage.put('room', room),
+        removed.length ? this.ctx.storage.delete(removed) : undefined,
+        this.ctx.storage.setAlarm(nextAlarm(room)),
+      ])
+    } catch (error) {
+      if (this.room === room) this.room = previous
+      throw error
+    }
     this.wake()
   }
   settle(now) {
@@ -688,6 +695,11 @@ export class Room {
   async fetch(request) {
     try {
       const { code, route, data } = await request.json()
+      let content
+      if (route === 'action' && data.type === 'update' && data.file != null) {
+        content = data.file.content
+        data.file = await prepareAttachment(data.file, check)
+      }
       let now = Date.now()
       let transition
       while ((transition = this.settle(now))) {
@@ -707,6 +719,18 @@ export class Room {
         if (route === 'join') me = join(room, data, now)
         else {
           me = session(room, data.token)
+          if (route === 'attachment') {
+            check(me.approved, 'Permission denied.', 403)
+            const owner = room.members.find((m) => m.id === data.id)
+            check(
+              owner?.attachment && owner.attachment.id === data.revision,
+              'Submission changed. Reopen it.',
+              404,
+            )
+            const stored = await this.ctx.storage.get(attachmentKey(owner))
+            check(typeof stored === 'string', 'Submission unavailable.', 404)
+            return json({ type: owner.attachment.type, content: stored })
+          }
           if (
             route === 'state' &&
             data.wait === true &&
@@ -727,7 +751,10 @@ export class Room {
       }
       if (route !== 'state') {
         room.expires = now + WEEK
-        await this.commit(room)
+        await this.commit(
+          room,
+          content ? { key: attachmentKey(me), content } : undefined,
+        )
       }
       return json(view(room, me, now))
     } catch (error) {
@@ -735,7 +762,7 @@ export class Room {
     }
   }
 }
-async function body(request) {
+async function body(request, limit) {
   const reader = request.body?.getReader()
   check(reader, 'Missing JSON body.')
   const decoder = new TextDecoder()
@@ -745,7 +772,7 @@ async function body(request) {
     const { value, done } = await reader.read()
     if (done) break
     size += value.byteLength
-    check(size <= MAX_BODY, 'Request too large.', 413)
+    check(size <= limit, 'Request too large.', 413)
     raw += decoder.decode(value, { stream: true })
   }
   let data
@@ -776,7 +803,9 @@ export default {
         'Use application/json.',
         415,
       )
-      const match = url.pathname.match(/^\/api\/(\d{6})\/(join|action|state)$/)
+      const match = url.pathname.match(
+        /^\/api\/(\d{6})\/(join|action|state|attachment)$/,
+      )
       check(match || url.pathname === '/api/create', 'Unknown endpoint.', 404)
       // Allow a whole classroom to share one public address when joining.
       const limiter = !match
@@ -790,7 +819,10 @@ export default {
         })
         check(success, 'Too many attempts. Try again in a minute.', 429)
       }
-      const data = await body(request)
+      const data = await body(
+        request,
+        match?.[2] === 'action' ? 760000 : MAX_BODY,
+      )
       for (let i = 0; i < 12; i++) {
         const code = match ? match[1] : String(100000 + randomIndex(900000))
         const route = match ? match[2] : 'create'

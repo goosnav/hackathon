@@ -1,0 +1,60 @@
+.submission-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+[data-submission] textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+  font:
+    16px/1.45 Georgia,
+    serif;
+}
+.submission-link:not(:empty) {
+  margin-bottom: 6px;
+}
+.submission-link,
+.submission-view {
+  overflow-wrap: anywhere;
+}
+.submission-link iframe,
+.submission-view iframe {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  height: 300px;
+  border: 1px inset #aca899;
+  background: white;
+}
+.submission-view iframe {
+  height: 68vh;
+}
+.submission-preview img,
+.submission-view img {
+  display: block;
+  margin: 6px auto;
+  max-width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+}
+.submission-view img {
+  max-height: 76vh;
+}
+.submission-view pre {
+  padding: 1em;
+  margin: 0 0 8px;
+  background: white;
+  border: 1px inset #aca899;
+  white-space: pre-wrap;
+  font:
+    clamp(18px, 2vw, 30px)/1.5 Georgia,
+    serif;
+}
+dialog:has(.submission-view) {
+  width: min(1100px, 96vw);
+}
+[data-submission] small {
+  color: #962600;
+}

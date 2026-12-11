@@ -1,3 +1,6 @@
+import { normalizeLink, submissionEditor } from './submissions.js'
+import { scorecard, matchBallot } from './judging.js'
+import { extraPortraits } from './portraits.js'
 import { projects, projectId } from './projects.js'
 
 // A portrait is one palette index per pixel, in row-major order.
@@ -82,11 +85,19 @@ const backgrounds = [...'ed7b96']
 const firePortraits = backgrounds.map((color) =>
   fireGoose.replaceAll('.', color),
 )
+const designs = [
+  ['Fire goose', fireGoose],
+  ['Goose', goose],
+  ['Clover', clover],
+  ...extraPortraits,
+]
 const presets = [
   ...firePortraits,
-  ...[goose, clover].flatMap((sprite) =>
-    backgrounds.map((color) => sprite.replaceAll('.', color)),
-  ),
+  ...designs
+    .slice(1)
+    .flatMap(([, sprite]) =>
+      backgrounds.map((color) => sprite.replaceAll('.', color)),
+    ),
 ]
 const pick = (values) => values[Math.floor(Math.random() * values.length)]
 const clean = (a) =>
@@ -130,7 +141,7 @@ function painter(root, initial, onChange) {
     <button type="button" data-undo>Undo</button>
     <button type="button" data-clear>Clear</button>
     <button type="button" data-random>Random</button>
-    </div><div class="px-well"><canvas width="320" height="320" tabindex="0" role="application"
+    </div><button type="button" data-gallery aria-expanded="false">Pictures…</button><div class="px-gallery" hidden>${designs.map(([name, sprite], i) => `<button type="button" data-picture-index="${i}" title="${escape(name)}" aria-label="${escape(name)}">${avatarHTML({ avatar: sprite.replaceAll('.', backgrounds[i % backgrounds.length]) })}</button>`).join('')}</div><div class="px-well"><canvas width="320" height="320" tabindex="0" role="application"
     aria-label="16 by 16 pixel portrait. Use arrows to move, Space to paint, Delete to erase."></canvas></div>
     <div class="px-palette">${colors.map((c, i) => `<button type="button" title="${names[i]}" aria-label="${names[i]}" data-color="${i.toString(16)}"></button>`).join('')}</div>
     <small class="px-status"></small>`
@@ -193,6 +204,22 @@ function painter(root, initial, onChange) {
   root.onclick = (e) => {
     const b = e.target.closest('button')
     if (!b) return
+    if (b.hasAttribute('data-gallery')) {
+      const gallery = root.querySelector('.px-gallery')
+      gallery.hidden = !gallery.hidden
+      b.setAttribute('aria-expanded', String(!gallery.hidden))
+      return
+    }
+    if (b.dataset.pictureIndex !== undefined) {
+      save()
+      const i = Number(b.dataset.pictureIndex)
+      pixels = [
+        ...designs[i][1].replaceAll('.', backgrounds[i % backgrounds.length]),
+      ]
+      root.querySelector('[data-gallery]').click()
+      changed()
+      return
+    }
     if (b.dataset.tool) tool = b.dataset.tool
     if (b.dataset.color) {
       ink = b.dataset.color
@@ -359,7 +386,7 @@ export function participantPanel(container, state, action) {
   let view = panels.get(container)
   if (!view || view.key !== key || !container.contains(view.root)) {
     container.innerHTML =
-      '<div class="px-form"><div data-task></div><div data-portrait></div></div>'
+      '<div class="px-form"><div data-task></div><div data-judging hidden></div><div data-portrait></div></div>'
     const root = container.firstElementChild
     view = { key, root, task: root.querySelector('[data-task]') }
     panels.set(container, view)
@@ -391,7 +418,15 @@ export function participantPanel(container, state, action) {
   }
   view.action = action
   if (state.role === 'player') playerTask(view, state)
-  if (state.role !== 'player') judgeTask(view, state)
+  const task = view.root.querySelector('[data-judging]')
+  task.hidden =
+    state.role === 'player' && !(state.phase === 'judging' && state.canJudge)
+  if (!task.hidden) {
+    const judge = (view.judge ??= { task })
+    judge.action = action
+    judge.refresh = () => judgeTask(judge, state)
+    judge.refresh()
+  }
 }
 function playerTask(view, state) {
   const p = state.players.find((p) => p.id === state.id)
@@ -399,13 +434,16 @@ function playerTask(view, state) {
   // Keep the same link field across the deadline so a draft survives.
   const judging = state.phase === 'judging'
   const active =
-    state.phase === 'running' || state.phase === 'paused' || judging
+    state.canSubmit !== false &&
+    (state.phase === 'running' || state.phase === 'paused' || judging)
   const phase = active ? 'build/' + state.drawId : state.phase
   if (view.phase !== phase) {
     view.phase = phase
     const tips = {
-      lobby: 'Waiting for the spin.',
-      spinning: 'Get ready to build!',
+      lobby: state.config.mixed
+        ? 'You can judge other entries.'
+        : 'Waiting for the spin.',
+      spinning: 'Get ready!',
       results: 'The results are in.',
     }
     view.task.innerHTML =
@@ -414,8 +452,9 @@ function playerTask(view, state) {
         ? `
       <form class="px-update">
       <label>Progress <output>${p.progress}%</output><input name="progress" type="range" min="0" max="100" value="${Number(p.progress)}"></label>
-      <label>Project update<input name="note" maxlength="240" placeholder="What did you build?" value="${escape(p.note)}"></label>
-      <label><span data-link-label>Demo link (optional)</span><input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://" value="${escape(p.url)}"></label>
+      <label>Project update<input name="note" maxlength="240" placeholder="What’s new?" value="${escape(p.note)}"></label>
+      <label><span data-link-label>${state.config.kind && state.config.kind !== 'code' ? 'Link (optional)' : 'Demo link (optional)'}</span><input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://" value="${escape(p.url)}"></label>
+      <div data-submission></div>
       <button type="submit" class="primary">Share progress</button><span role="status"></span></form>`
         : tips[phase]
           ? `<p>${tips[phase]}</p>`
@@ -424,30 +463,28 @@ function playerTask(view, state) {
       const form = view.task.querySelector('form'),
         status = form.querySelector('[role=status]')
       const { progress, note, url } = form.elements
+      view.submission = submissionEditor(form, state, p)
       form.oninput = () => {
         form.querySelector('output').value = progress.value + '%'
         status.textContent = ''
       }
       form.onsubmit = (e) => {
         e.preventDefault()
-        const link = url.value.trim()
-        const normalized =
-          link && !link.includes('://') ? 'https://' + link : link
         send(
-          form.querySelector('button'),
+          form.querySelector('[type=submit]'),
           status,
-          () =>
-            view.action(
-              'update',
-              url.required
-                ? { url: normalized }
-                : {
-                    progress: Number(progress.value),
-                    note: note.value.trim(),
-                    url: normalized,
-                  },
-            ),
-          url.required ? 'Link saved.' : 'Shared with the room.',
+          async () => {
+            const submission = view.submission
+            const changes = submission.read()
+            const data = { url: normalizeLink(url.value), ...changes }
+            if (!form.hasAttribute('data-late')) {
+              data.progress = Number(progress.value)
+              data.note = note.value.trim()
+            }
+            await view.action('update', data)
+            submission.saved(changes)
+          },
+          'Shared with the room.',
         )
       }
     }
@@ -458,17 +495,39 @@ function playerTask(view, state) {
   } else if (p.late) {
     view.task.querySelector('strong').textContent = p.name + ' · Late'
   }
+  let matchup = view.task.querySelector('[data-matchup]')
+  if (!matchup) {
+    matchup = document.createElement('div')
+    matchup.dataset.matchup = ''
+    view.task.querySelector('strong').after(matchup)
+  }
+  const id = projectId(p)
+  const match = state.bracket?.[state.stage - 1]?.find(
+    (m) => m.a === id || m.b === id,
+  )
+  const opponent = match && (match.a === id ? match.b : match.a)
+  matchup.textContent =
+    !state.bracket?.length || state.phase === 'results'
+      ? ''
+      : !match
+        ? 'Out of the bracket'
+        : !opponent
+          ? 'Bye · You advance automatically'
+          : 'Against ' +
+            projects(state.players).find((e) => e.id === opponent)?.name
   if (active) {
-    const button = view.task.querySelector('button')
-    const { progress, note, url } = view.task.querySelector('form').elements
-    if (judging && !url.required) {
+    const button = view.task.querySelector('[type=submit]')
+    const form = view.task.querySelector('form')
+    const { progress, note } = form.elements
+    if (judging && !form.hasAttribute('data-late')) {
       progress.closest('label').hidden = note.closest('label').hidden = true
-      url.required = true
+      form.setAttribute('data-late', '')
+      view.submission.setLate(true)
       view.task.querySelector('[data-link-label]').textContent =
-        'Demo link · Changes count as late'
+        'Link or file · Changes count as late'
       view.task.querySelector('[role=status]').textContent = ''
       button.disabled = false
-      button.textContent = 'Submit link'
+      button.textContent = 'Submit work'
     }
     if (state.phase === 'paused') {
       button.disabled = true
@@ -481,8 +540,23 @@ function playerTask(view, state) {
 }
 
 function judgeTask(view, state) {
-  const players = projects(state.players)
+  const players = projects(state.players).filter(
+    (p) => !state.eligibleIds || state.eligibleIds.includes(p.id),
+  )
   const eligible = state.canJudge || state.role === 'host'
+  if (
+    state.role === 'judge' &&
+    state.approved &&
+    state.config.mixed &&
+    state.phase === 'lobby' &&
+    state.round === 1 &&
+    state.stage === 1
+  ) {
+    if (view.phase !== 'play')
+      view.task.innerHTML = '<button data-do="play">Play and judge</button>'
+    view.phase = 'play'
+    return
+  }
   const mode =
     state.phase === 'results'
       ? 'Voting has closed.'
@@ -500,6 +574,7 @@ function judgeTask(view, state) {
   }
   if (!view.write || view.round !== round) {
     view.round = round
+    view.card = null
     view.task.innerHTML =
       '<form class="write-in"><input required maxlength="32" aria-label="Write-in name" placeholder="Name or team"><button>Add write-in</button><span role="status"></span></form><div data-ranking></div>'
     view.write = view.task.querySelector('.write-in')
@@ -521,7 +596,14 @@ function judgeTask(view, state) {
     }
     view.phase = null
   }
+  view.write.hidden = state.canWriteIn === false
   const target = view.task.querySelector('[data-ranking]')
+  if (state.canJudge && players.length) {
+    if (state.config.metrics?.length)
+      return scorecard(view, target, state, players, escape)
+    if (state.config.format === 'bracket')
+      return matchBallot(view, target, state, players, escape, send)
+  }
   const key = JSON.stringify([
     state.canJudge,
     players.map((p) => [p.id, p.name]),
@@ -533,6 +615,7 @@ function judgeTask(view, state) {
     : state.ballot || []
   view.phase = key
   if (!state.canJudge || !players.length) {
+    if (view.card) view.card.key = null
     target.replaceChildren()
     return
   }

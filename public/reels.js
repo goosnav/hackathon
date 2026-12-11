@@ -1,3 +1,7 @@
+import { config as validate } from './config.js'
+import { activities, creativeLists } from './presets.js'
+import { competitionOptions } from './setup-options.js'
+
 // The first three lists read as “Build [product] for [customer]. [Revenue].”
 const lists = {
   Product: [
@@ -577,7 +581,16 @@ const previewWords = [
   'trophy',
 ]
 
+Object.assign(lists, creativeLists)
+
 export const defaultConfig = {
+  kind: 'code',
+  format: 'regular',
+  rounds: 1,
+  games: 1,
+  mixed: false,
+  shuffleTeams: false,
+  metrics: [],
   teams: 'solo',
   graceSeconds: 20,
   interpret: false,
@@ -690,6 +703,76 @@ const art = [
     '.kyooooooooooooOOOOOOk',
     '..kkkkkkkkkkkkkkkkkkk',
   ],
+  // Clapperboard, manuscript and idea bulb for the creative activities.
+  [
+    '...................kkk',
+    '...............kkkkwwk',
+    '...........kkkkwwkkwwk',
+    '.......kkkkwwkkwwkkk',
+    '...kkkkwwkkwwkkk',
+    '.kkwwkkwwkkk',
+    '.kwwwkkk',
+    '.kkkkkkkkkkkkkkkkkkkkk',
+    '.kkwwkkkwwkkkwwkkkwwkk',
+    '.kwwkkkwwkkkwwkkkwwkkk',
+    '.kkkkkkkkkkkkkkkkkkkkk',
+    '.kdddddddddddddddddddk',
+    '.kdwwwwwwwwwwwwwwwwwdk',
+    '.kdddddddddddddddddddk',
+    '.kdwwwwwwwwwwwwwwwwwdk',
+    '.kdddddddddddddddddddk',
+    '.kdddddddddddddddddddk',
+    '.kdwwwwdwwwwdwwwwwwwdk',
+    '.kdddddddddddddddddddk',
+    '.kkkkkkkkkkkkkkkkkkkkk',
+  ],
+  [
+    '....kkkkkkkkkkkk',
+    '....kwwwwwwwwwwkk',
+    '....kwwwwwwwwwwksk',
+    '....kwwwwwwwwwwkssk',
+    '....kwwwwwwwwwwkkkkk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwBBBBBBBBwwwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwddddddddddwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwddddddddwwwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwddddddddddwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwddddddwwwwwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kwwwwwwwwwwwwwwk',
+    '....kllllllllllllllk',
+    '....kkkkkkkkkkkkkkkk',
+  ],
+  [
+    '...........oo',
+    '...........oo',
+    '...oo.............oo',
+    '....oo....kkkk...oo',
+    '........kkYYYYkk',
+    '.......kYwwwYYYyk',
+    '......kYwwYYYYYyyk',
+    '......kYwYYYYYYyyk',
+    '..oo..kYYYYYYYYyok..oo',
+    '......kYYYkYYkYyok',
+    '......kyYYkYYkyyok',
+    '.......kyYkYYkyok',
+    '.......koykYYkyok',
+    '........kokyykok',
+    '....oo..kokyykok..oo',
+    '...oo....kkkkkk....oo',
+    '.........kllsdk',
+    '.........ksssdk',
+    '.........kllsdk',
+    '.........kkkkkk',
+    '..........kddk',
+    '...........kk',
+  ],
 ]
 const sprites = art.map((rows) => {
   const paths = {}
@@ -717,10 +800,18 @@ function element(tag, cls, text) {
   return node
 }
 
-function face(index, text) {
+const creativeIcons = {
+  script: [sprites[1], sprites[3], sprites[4]],
+  poetry: [sprites[4], sprites[1], sprites[5]],
+  story: [sprites[1], sprites[4], sprites[5]],
+  art: ['/gsnv-paint-icon.svg', sprites[4], sprites[5]],
+  custom: ['/gsnv-explorer-globe.svg', sprites[4], sprites[5]],
+}
+
+function face(iconUrl, text) {
   const card = element('div', 'hr-face')
   const icon = element('img')
-  icon.src = sprites[index]
+  icon.src = iconUrl
   icon.alt = ''
   card.append(icon, element('strong', text ? '' : 'hr-mystery', text || '???'))
   return card
@@ -730,7 +821,13 @@ const rendered = new WeakMap()
 export function renderReels(container, state) {
   const { config, picks, phase, start, now } = state
   const spinning = phase === 'spinning'
-  const key = JSON.stringify([config.wheels, picks, spinning, start])
+  const key = JSON.stringify([
+    config.kind,
+    config.wheels,
+    picks,
+    spinning,
+    start,
+  ])
   const old = rendered.get(container)
   if (old?.key === key && old.board.parentNode === container) return
   const board = element('div', 'hr-board')
@@ -741,7 +838,8 @@ export function renderReels(container, state) {
     const heading = element('div', 'hr-label', label)
     const viewport = element('div', 'hr-viewport')
     const result = picks?.[i]
-    const finalFace = face(i, result)
+    const icon = creativeIcons[config.kind]?.[i] || sprites[i]
+    const finalFace = face(icon, result)
     viewport.append(finalFace)
     column.append(heading, viewport)
     board.append(column)
@@ -752,14 +850,14 @@ export function renderReels(container, state) {
     finalFace.style.visibility = 'hidden'
     const strip = element('div', 'hr-strip')
     strip.setAttribute('aria-hidden', 'true')
-    strip.append(face(i))
+    strip.append(face(icon))
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     const steps = reduced ? 0 : 15 + i * 7
     const display = items.length ? items : previewWords
     const offset = Math.floor(Math.random() * display.length)
     for (let j = 0; j < steps; j++)
-      strip.append(face(i, display[(offset + j) % display.length]))
-    strip.append(face(i, result))
+      strip.append(face(icon, display[(offset + j) % display.length]))
+    strip.append(face(icon, result))
     viewport.append(strip)
     column.classList.add('hr-rolling')
     const frames = reduced
@@ -813,22 +911,27 @@ function check(parent, title, checked) {
 
 function rulesEditor(page, config) {
   const rules = config.rules ?? defaultConfig.rules
-  const assistants = [
-    'Only free AI coding assistants',
-    'No AI coding assistants',
-  ]
-  const languages = [
-    'Python only',
-    'Assembly only',
-    'JavaScript only',
-    'C only',
-    'Rust only',
-  ]
-  const optional = [
-    ...defaultConfig.rules,
-    'Use object-oriented programming',
-    'Start from scratch',
-  ]
+  const creative = config.kind && config.kind !== 'code'
+  const assistants = creative
+    ? ['No AI', 'AI allowed']
+    : ['Only free AI coding assistants', 'No AI coding assistants']
+  const languages = creative
+    ? []
+    : ['Python only', 'Assembly only', 'JavaScript only', 'C only', 'Rust only']
+  const optional = creative
+    ? [
+        ...activities[config.kind].rules,
+        'Start from scratch',
+        'Include all three constraints',
+        'Use one prop',
+        'No spoken words',
+        'Present in under two minutes',
+      ]
+    : [
+        ...defaultConfig.rules,
+        'Use object-oriented programming',
+        'Start from scratch',
+      ]
   const known = new Set([...assistants, ...languages, ...optional])
   const pair = element('div', 'hr-pair')
   page.append(pair)
@@ -844,6 +947,7 @@ function rulesEditor(page, config) {
     ['Any', ...languages],
     languages.find((r) => rules.includes(r)),
   )
+  language.parentElement.hidden = creative
   const toggles = element('div', 'hr-toggles')
   page.append(toggles)
   const checks = optional.map((rule) =>
@@ -1008,7 +1112,21 @@ export function configEditor(
     content.append(page)
     return page
   })
-  const duration = field(pages[0], 'Round length (minutes)', element('input'))
+  const error = element('p', 'hr-error')
+  error.setAttribute('role', 'alert')
+  content.append(error)
+  const options = competitionOptions(
+    pages[0],
+    content,
+    config,
+    switchActivity,
+    (loaded) => configEditor(container, loaded, save, cancel, finishLabel),
+    readAll,
+    error,
+  )
+  const times = element('div', 'hr-times')
+  pages[0].append(times)
+  const duration = field(times, 'Round length (minutes)', element('input'))
   Object.assign(duration, {
     type: 'number',
     min: '0.05',
@@ -1031,8 +1149,8 @@ export function configEditor(
     }
     quick.append(button)
   }
-  pages[0].append(quick)
-  const grace = field(pages[0], 'Grace period (seconds)', element('input'))
+  times.append(quick)
+  const grace = field(times, 'Grace period (seconds)', element('input'))
   Object.assign(grace, {
     type: 'number',
     min: 0,
@@ -1041,9 +1159,7 @@ export function configEditor(
     required: true,
     value: config.graceSeconds ?? 20,
   })
-  pages[0].append(
-    element('small', '', 'Vote to keep or reroll. Set 0 to skip.'),
-  )
+  times.append(element('small', '', 'Set grace to 0 to skip voting.'))
   const grouping = element('fieldset', 'hr-teams')
   grouping.innerHTML = `
     <legend>Projects</legend>
@@ -1061,21 +1177,54 @@ export function configEditor(
     timing.hidden = !random.checked
   }
   grouping.onchange()
-  const readRules = rulesEditor(pages[1], config)
-  const readers = config.wheels.map((wheel, i) =>
-    reelEditor(pages[2], wheel, i),
-  )
-  const interpret = check(
-    pages[2],
-    'Interpret the prompt with AI',
-    config.interpret ?? false,
-  )
-  pages[2].append(
-    element('small', '', 'Runs on this device. About 90 MB on first use.'),
-  )
-  const error = element('p', 'hr-error')
-  error.setAttribute('role', 'alert')
-  content.append(error)
+  const drafts = new Map()
+  let current
+  function switchActivity(kind) {
+    error.textContent = ''
+    if (!drafts.has(kind)) {
+      const preset = activities[kind]
+      const initial =
+        kind === (config.kind || 'code')
+          ? config
+          : kind === 'code'
+            ? defaultConfig
+            : {
+                kind,
+                rules: preset.rules,
+                showRules: config.showRules,
+                wheels: preset.labels.map((label) => ({
+                  label,
+                  items: lists[label],
+                })),
+              }
+      const rules = element('div', 'hr-fields')
+      const constraints = element('div', 'hr-fields')
+      const readRules = rulesEditor(rules, initial)
+      const readers = initial.wheels.map((wheel, i) =>
+        reelEditor(constraints, wheel, i),
+      )
+      let interpret
+      if (kind === 'code') {
+        interpret = check(
+          constraints,
+          'Interpret the prompt with AI',
+          initial.interpret ?? false,
+        )
+        constraints.append(
+          element(
+            'small',
+            '',
+            'Runs on this device. About 90 MB on first use.',
+          ),
+        )
+      }
+      drafts.set(kind, { rules, constraints, readRules, readers, interpret })
+    }
+    current = drafts.get(kind)
+    pages[1].replaceChildren(pages[1].firstElementChild, current.rules)
+    pages[2].replaceChildren(pages[2].firstElementChild, current.constraints)
+  }
+  options.mount()
   const actions = element('div', 'hr-actions')
   const next = element('button', 'primary')
   next.type = 'submit'
@@ -1103,25 +1252,48 @@ export function configEditor(
   }
   back.onclick = () => go(step - 1)
   quit.onclick = () => cancel()
-  form.onsubmit = async (event) => {
-    event.preventDefault()
-    if (next.disabled) return
-    const rules = step >= 1 ? readRules() : null
-    const wheels = step === 2 ? readers.map((read) => read()) : null
-    const invalid = pages[step].querySelector(':invalid')
-    if (invalid) return invalid.reportValidity()
-    if (step < 2) return go(step + 1)
+  function validStep(index) {
+    const invalid = pages[index].querySelector(':invalid')
+    if (!invalid) return true
+    if (step !== index) go(index)
+    invalid.reportValidity()
+    return false
+  }
+  function readAll() {
     error.textContent = ''
-    next.disabled = back.disabled = quit.disabled = true
+    const competition = options.read()
+    if (!competition) return null
+    const rules = current.readRules()
+    const wheels = current.readers.map((read) => read())
+    if (!pages.every((_, i) => validStep(i))) return null
     try {
-      await save({
+      return validate({
+        ...competition,
         minutes: duration.valueAsNumber,
         teams: random.checked ? form.elements.timing.value : 'solo',
         graceSeconds: grace.valueAsNumber,
-        interpret: interpret.checked,
+        interpret: !!current.interpret?.checked,
         ...rules,
         wheels,
       })
+    } catch (err) {
+      error.textContent = err.message
+      return null
+    }
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    if (next.disabled) return
+    if (step < 2) {
+      if (step === 1) current.readRules()
+      if (validStep(step) && options.read()) go(step + 1)
+      return
+    }
+    const nextConfig = readAll()
+    if (!nextConfig) return
+    next.disabled = back.disabled = quit.disabled = true
+    try {
+      await save(nextConfig)
     } catch (err) {
       error.textContent = err.message || 'Could not save settings.'
     } finally {

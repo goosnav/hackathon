@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/reels.css" />
     <link rel="stylesheet" href="/participants.css" />
+    <link rel="stylesheet" href="/submissions.css" />
+    <link rel="stylesheet" href="/competition.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -28,18 +30,20 @@
             <div id="invite" class="pane"></div>
           </section>
           <section id="music">
-            <h2>
-              <span aria-hidden="true" class="note">♫</span> Radio
-            </h2>
+            <h2><span aria-hidden="true" class="note">♫</span> Radio</h2>
             <div class="pane">
               <select id="mix" aria-label="Music mix">
                 <option value="shuffle">Shuffle on start</option>
                 <option value="off">Off</option>
                 <option value="OrWEsbQVO80">Mach One</option>
-                <option value="hm8hzN3qHaQ">1 hour to get everything done</option>
+                <option value="hm8hzN3qHaQ">
+                  1 hour to get everything done
+                </option>
                 <option value="6hJemZ1151s">STONKS</option>
                 <option value="GFQc4n6oZ-E">low poly water mix™</option>
-                <option value="WLcHVVS90zQ">d&amp;b mix to dematerialize to</option>
+                <option value="WLcHVVS90zQ">
+                  d&amp;b mix to dematerialize to
+                </option>
                 <option value="wQjdT7jcIWQ">recession pop on speed</option>
                 <option value="custom">My YouTube video…</option>
               </select>
@@ -64,6 +68,7 @@
               <h1><img src="/gsnv-arcade-icon.svg" alt="" />Prompt machine</h1>
               <button id="settings">Edit round…</button>
             </div>
+            <strong id="roundLabel" hidden></strong>
             <div id="winners" hidden></div>
             <div id="reels"></div>
             <p id="prompt" aria-live="polite"></p>
@@ -90,6 +95,10 @@
             </section>
             <div id="lastVote" hidden></div>
             <div id="rules" hidden></div>
+            <details id="criteria" hidden>
+              <summary>Judging criteria</summary>
+              <ul id="criteriaList"></ul>
+            </details>
             <div id="console">
               <div>
                 <strong id="phase"></strong
@@ -98,6 +107,22 @@
               <div id="controls"></div>
             </div>
           </section>
+          <details id="bracketPanel" hidden>
+            <summary>Bracket</summary>
+            <div
+              id="bracket"
+              tabindex="0"
+              aria-label="Tournament bracket"
+            ></div>
+          </details>
+          <details id="standingsPanel" hidden>
+            <summary>Standings</summary>
+            <div id="standings"></div>
+          </details>
+          <details id="feedbackPanel" hidden>
+            <summary>Score breakdown</summary>
+            <div id="feedback"></div>
+          </details>
           <section id="personal" hidden></section>
           <section id="board" hidden></section>
           <noscript>Enable JavaScript to run a hackathon.</noscript>
