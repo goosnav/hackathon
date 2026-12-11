@@ -1,3 +1,4 @@
+import { chooseSymbol, hash, symbolNode } from './machine-symbols.js'
 import { config as validate } from './config.js'
 import { activities, creativeLists } from './presets.js'
 import { competitionOptions } from './setup-options.js'
@@ -603,196 +604,6 @@ export const defaultConfig = {
   })),
 }
 
-// Original sprites. Each row is one scanline. Keep the silhouette sharp at projector size.
-const palette = {
-  k: '#18203a',
-  w: '#fff',
-  l: '#e8ebf4',
-  s: '#acb3cc',
-  d: '#666985',
-  b: '#2474eb',
-  B: '#163ea4',
-  c: '#71e8ff',
-  C: '#0ab2ef',
-  g: '#6fe52a',
-  y: '#ffca24',
-  Y: '#fff582',
-  o: '#f88a16',
-  O: '#b94c13',
-  p: '#ff9895',
-  r: '#df3031',
-  R: '#8c1934',
-  t: '#ffe4b0',
-  e: '#70420d',
-  G: '#198238',
-}
-const art = [
-  [
-    '...kkkkkkkkkkkkkkkkkk',
-    '..kwwwwwwwwwwwwwwwwwsk',
-    '..kwlllllllllllllllssdk',
-    '..kwlkkkkkkkkkkkkklssdk',
-    '..kwkBBBBBBBBBBBBBksddk',
-    '..kwkBccccCCCCCCCbksddk',
-    '..kwkBcccCCCCCCCCbksddk',
-    '..kwkBccCkkCCCkkCbksddk',
-    '..kwkBcCCkkCCCkkCbksddk',
-    '..kwkBCCCCCCCCCCCbksddk',
-    '..kwkBCCkCCCCCCCkbksddk',
-    '..kwkBCCCkkkkkkkCbksddk',
-    '..kwkBbbbbbbbbbbbbksddk',
-    '..kwlkkkkkkkkkkkkklssdk',
-    '..kwlllllllllllgkllssdk',
-    '..kssssssssssssssssddk',
-    '...kkkkkkkkkkkkkkkkkk',
-    '.......kllllllsdk',
-    '....kkkkkkkkkkkkkkkkk',
-    '...kwwwwwwwwwwwwwwssk',
-    '..kwdkdkdkdkdkdkdsdk',
-    '.kwdkdkdkdkdkdkdssdk',
-    'kwsslllllllllssssdkk',
-    'kkkkkkkkkkkkkkkkkk',
-  ],
-  [
-    '...kk.............kk',
-    '...kyk...........kyk',
-    '...kyyk.........kyok',
-    '...kypyk.kkkkk.kyook',
-    '...kyppkyyoyoykypook',
-    '...kyyyyyyoyoyyyyook',
-    '..kyyyyyyyyyyyyyyyook',
-    '..kyyyyyyyyyyyyyyyook',
-    '..kyykkkyyyyyykkkyook',
-    '..kyykwkyyyyyykwkyook',
-    'k.ktykkkyytttykkkyotk.k',
-    '.kktppptttkkktttppptkk',
-    '..kttttttttkttttttttk',
-    'kkkttttttkkkkkttttttkkk',
-    '...ktttttttttttttttk',
-    '..k.kktttttttttttkk.k',
-    '....kBkkkkkkkkkkkBbk',
-    '...kbBBkwkrrrkwkBBbbk',
-    '..kbbBbbkwkRkwkbbBbbBk',
-    '..kbkBbbBkrRrkBbbBbkBk',
-    '..kbkbBbbkrRrkbbBbbkBk',
-    '..kBkbBbbkrrRkbbBbbkBk',
-    '..kkkkkkkkkkkkkkkkkkkk',
-  ],
-  [
-    '........kkk...kkk',
-    '.....kkkyyykkkyyok',
-    '.....kYyyyyyyyyook',
-    '......kYyoyoyyook',
-    '.......koyoyoyok',
-    '.......kkkkkkkkk',
-    '......kgggggggGGk',
-    '......kkkkkkkkkkk',
-    '.....kYYyyyyyyyook',
-    '....kYYyyyyeyyyyook',
-    '...kYYyyyyeeeyyyyook',
-    '..kYYyyyyeeeeeyyyyook',
-    '..kYyyyyeyeyyyyyyyook',
-    '.kYYyyyyeyeyyyyyyyyook',
-    '.kYyyyyyyeeeeyyyyyyook',
-    '.kYyyyyyyyeyeeyyyyyook',
-    '.kYyyyyyyyyeyeyyyyooOk',
-    '.kyyyyyyeeeeeyyyyyooOk',
-    '.koyyyyyyeeeeyyyyoooOk',
-    '..koyyyyyyyeyyyooooOk',
-    '.koyyyyyyyyyyooooooOOk',
-    '.kyooooooooooooOOOOOOk',
-    '..kkkkkkkkkkkkkkkkkkk',
-  ],
-  // Clapperboard, manuscript and idea bulb for the creative activities.
-  [
-    '...................kkk',
-    '...............kkkkwwk',
-    '...........kkkkwwkkwwk',
-    '.......kkkkwwkkwwkkk',
-    '...kkkkwwkkwwkkk',
-    '.kkwwkkwwkkk',
-    '.kwwwkkk',
-    '.kkkkkkkkkkkkkkkkkkkkk',
-    '.kkwwkkkwwkkkwwkkkwwkk',
-    '.kwwkkkwwkkkwwkkkwwkkk',
-    '.kkkkkkkkkkkkkkkkkkkkk',
-    '.kdddddddddddddddddddk',
-    '.kdwwwwwwwwwwwwwwwwwdk',
-    '.kdddddddddddddddddddk',
-    '.kdwwwwwwwwwwwwwwwwwdk',
-    '.kdddddddddddddddddddk',
-    '.kdddddddddddddddddddk',
-    '.kdwwwwdwwwwdwwwwwwwdk',
-    '.kdddddddddddddddddddk',
-    '.kkkkkkkkkkkkkkkkkkkkk',
-  ],
-  [
-    '....kkkkkkkkkkkk',
-    '....kwwwwwwwwwwkk',
-    '....kwwwwwwwwwwksk',
-    '....kwwwwwwwwwwkssk',
-    '....kwwwwwwwwwwkkkkk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwBBBBBBBBwwwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwddddddddddwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwddddddddwwwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwddddddddddwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwddddddwwwwwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kwwwwwwwwwwwwwwk',
-    '....kllllllllllllllk',
-    '....kkkkkkkkkkkkkkkk',
-  ],
-  [
-    '...........oo',
-    '...........oo',
-    '...oo.............oo',
-    '....oo....kkkk...oo',
-    '........kkYYYYkk',
-    '.......kYwwwYYYyk',
-    '......kYwwYYYYYyyk',
-    '......kYwYYYYYYyyk',
-    '..oo..kYYYYYYYYyok..oo',
-    '......kYYYkYYkYyok',
-    '......kyYYkYYkyyok',
-    '.......kyYkYYkyok',
-    '.......koykYYkyok',
-    '........kokyykok',
-    '....oo..kokyykok..oo',
-    '...oo....kkkkkk....oo',
-    '.........kllsdk',
-    '.........ksssdk',
-    '.........kllsdk',
-    '.........kkkkkk',
-    '..........kddk',
-    '...........kk',
-  ],
-]
-const sprites = art.map((rows) => {
-  const paths = {}
-  rows.forEach((row, y) =>
-    [...row].forEach((color, x) => {
-      if (color === '.') return
-      paths[color] = (paths[color] || '') + 'M' + x + ' ' + y + 'h1v1h-1z'
-    }),
-  )
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" shape-rendering="crispEdges">' +
-    Object.entries(paths)
-      .map(
-        ([color, d]) => '<path fill="' + palette[color] + '" d="' + d + '"/>',
-      )
-      .join('') +
-    '</svg>'
-  return 'data:image/svg+xml,' + encodeURIComponent(svg)
-})
-
 function element(tag, cls, text) {
   const node = document.createElement(tag)
   if (cls) node.className = cls
@@ -800,20 +611,12 @@ function element(tag, cls, text) {
   return node
 }
 
-const creativeIcons = {
-  script: [sprites[1], sprites[3], sprites[4]],
-  poetry: [sprites[4], sprites[1], sprites[5]],
-  story: [sprites[1], sprites[4], sprites[5]],
-  art: ['/gsnv-paint-icon.svg', sprites[4], sprites[5]],
-  custom: ['/gsnv-explorer-globe.svg', sprites[4], sprites[5]],
-}
-
-function face(iconUrl, text) {
+function face(model, text) {
   const card = element('div', 'hr-face')
-  const icon = element('img')
-  icon.src = iconUrl
-  icon.alt = ''
-  card.append(icon, element('strong', text ? '' : 'hr-mystery', text || '???'))
+  card.append(
+    symbolNode(model),
+    element('strong', text ? '' : 'hr-mystery', text || '???'),
+  )
   return card
 }
 
@@ -833,50 +636,65 @@ export function renderReels(container, state) {
   const board = element('div', 'hr-board')
   rendered.set(container, { key, board })
   container.replaceChildren(board)
+  const landed = new Set()
+  const reduced = globalThis.matchMedia?.(
+    '(prefers-reduced-motion: reduce)',
+  ).matches
   config.wheels.forEach(({ label, items }, i) => {
     const column = element('div', 'hr-column')
     const heading = element('div', 'hr-label', label)
     const viewport = element('div', 'hr-viewport')
     const result = picks?.[i]
-    const icon = creativeIcons[config.kind]?.[i] || sprites[i]
-    const finalFace = face(icon, result)
+    const model = chooseSymbol(label, result, i, landed)
+    landed.add(model.id)
+    const finalFace = face(model, result)
     viewport.append(finalFace)
     column.append(heading, viewport)
     board.append(column)
     const duration = [2600, 3800, 5000][i]
     const elapsed = Math.max(0, now - (start - 5000))
-    if (!spinning || elapsed >= duration) return
+    if (!spinning || elapsed >= duration || reduced || !viewport.animate) return
     // Keep the winning face in flow so even long custom text fits when the reel stops.
     finalFace.style.visibility = 'hidden'
     const strip = element('div', 'hr-strip')
     strip.setAttribute('aria-hidden', 'true')
-    strip.append(face(icon))
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const steps = reduced ? 0 : 15 + i * 7
+    strip.append(face(chooseSymbol(label, null, i)))
+    const steps = 15 + i * 7
     const display = items.length ? items : previewWords
-    const offset = Math.floor(Math.random() * display.length)
-    for (let j = 0; j < steps; j++)
-      strip.append(face(icon, display[(offset + j) % display.length]))
-    strip.append(face(icon, result))
+    const offset =
+      hash((state.drawId || start) + '|' + label + '|' + i) % display.length
+    const recent = []
+    for (let j = 0; j < steps; j++) {
+      const word = display[(offset + j) % display.length]
+      // Keep consecutive silhouettes distinct even on a single-entry wheel.
+      const rolling = chooseSymbol(label, word, i, new Set(recent))
+      strip.append(face(rolling, word))
+      recent.push(rolling.id)
+      if (recent.length > 4) recent.shift()
+    }
+    strip.append(face(model, result))
     viewport.append(strip)
     column.classList.add('hr-rolling')
-    const frames = reduced
-      ? [{ opacity: 1 }, { opacity: 1 }]
-      : [
-          { transform: 'translateY(0)', easing: 'cubic-bezier(.23,.06,.35,1)' },
-          {
-            transform: 'translateY(-' + ((steps + 1) * 100 + 4) + '%)',
-            offset: 0.97,
-          },
-          { transform: 'translateY(-' + (steps + 1) * 100 + '%)' },
-        ]
-    const animation = strip.animate(frames, { duration, fill: 'forwards' })
-    animation.onfinish = () => {
+    const frames = [
+      { transform: 'translateY(0)', easing: 'cubic-bezier(.23,.06,.35,1)' },
+      {
+        transform: 'translateY(-' + ((steps + 1) * 100 + 4) + '%)',
+        offset: 0.97,
+      },
+      { transform: 'translateY(-' + (steps + 1) * 100 + '%)' },
+    ]
+    const reveal = () => {
       strip.remove()
       finalFace.style.visibility = ''
       column.classList.remove('hr-rolling')
     }
-    animation.currentTime = elapsed
+    try {
+      const animation = strip.animate(frames, { duration, fill: 'forwards' })
+      animation.onfinish = animation.oncancel = reveal
+      animation.currentTime = elapsed
+    } catch {
+      reveal()
+    }
   })
 }
 

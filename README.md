@@ -46,6 +46,8 @@ Equal scores favor fewer games marked late, then more first-place and second-pla
 
 ## Prompts
 
+The constraint machine uses 48 sprites from the Goosnav 3D library. One local WebP sheet supplies the artwork for every activity. The server chooses the words. Reloading a room preserves both the draw and its pictures. Reduced-motion mode shows the result without rolling. To regenerate the artwork, see `scripts/build-machine-art.py`.
+
 The default product, customer and revenue lists give 512,000 combinations. Edit the lists or swap in other constraints. **Random word** samples the full [bundled English list](dictionary/README.md) of 274,137 entries. Rare and offensive words can appear. A dictionary draw skips the last draw’s words and duplicates within the same prompt.
 
 For coding, **Interpret the prompt with AI** is optional and off by default. The host browser runs SmolLM2 135M Instruct Q4_0 in a separate worker using Wllama. It downloads about 90 MiB from this site on first use and caches verified weights when possible. No inference service or API key is involved. The room receives the resulting suggestion. The raw constraints stay visible. Select **Use original** to discard a poor suggestion. Invalid, stale or failed generations never hold up the timer.
@@ -66,6 +68,7 @@ Run `npm test` for server, scoring, dictionary and interpreter checks. Leave the
 
 | Command | Coverage |
 | --- | --- |
+| `node tests/machine.mjs` | Distinct model sprites, narrow layout, reduced motion, spin landing, poll and reload |
 | `node tests/competitions.mjs` | Bracket byes, weighted scoring, advancement, restored podium and head-to-head voting |
 | `node tests/mixed.mjs` | Judge role changes, self-vote exclusion, ballot completion and cumulative scores |
 | `node tests/wizard.mjs` | Activity presets and settings file round trips on desktop and mobile layouts |
