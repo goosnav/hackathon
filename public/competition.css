@@ -73,6 +73,7 @@ button:focus-visible {
   width: 192px;
 }
 .stage-column h2 {
+  text-transform: uppercase;
   position: sticky;
   top: -9px;
   z-index: 1;
